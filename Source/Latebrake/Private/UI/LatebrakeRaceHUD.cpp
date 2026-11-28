@@ -1944,6 +1944,28 @@ void ALatebrakeRaceHUD::DrawHUD()
             if (Mode->IsExperimentalFleetRequested())
             {
                 const auto Replay=Mode->GetFleetReplayReview();
+                const auto Studio=Mode->GetReplayStudioReview();
+                if (Studio.valid && latebrake::studio::ValidateReviewSnapshot(Studio))
+                {
+                    MenuLine(TEXT("REPLAY STUDIO | SOURCE-ONLY REVIEW"),true);
+                    MenuLine(FString::Printf(TEXT("%d source frames | %.2fs sampled | %s"),
+                        static_cast<int32>(Studio.observedFrames),
+                        Studio.sampledSeconds,
+                        UTF8_TO_TCHAR(latebrake::studio::ReviewConfidenceName(
+                            Studio.confidence))));
+                    MenuLine(FString::Printf(TEXT("%d insights | %d practice prompts | no race authority"),
+                        static_cast<int32>(Studio.insightCount),
+                        static_cast<int32>(Studio.practiceGoalCount)));
+                    for (int Slot=0;Slot<(bCompact?2:6);++Slot)
+                    {
+                        const auto& Car=Studio.cars[static_cast<std::size_t>(Slot)];
+                        const FString Driver=Slot==0?FString(TEXT("YOU")):
+                            FString::Printf(TEXT("AI %d"),Slot);
+                        MenuLine(FString::Printf(TEXT("%s | %.1f km/h mean | %.1fm observed | brake %.0f%%"),
+                            *Driver,Car.meanSpeedKmh,Car.distanceMeters,
+                            Car.brakeShare*100.0));
+                    }
+                }
                 MenuLine(TEXT("RECENT SIX-CAR REPLAY OBSERVATIONS"),true);
                 if (!Replay.Valid)
                     MenuLine(TEXT("No contiguous six-car asphalt sample window available"));

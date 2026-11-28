@@ -1538,6 +1538,17 @@ void ALatebrakeRaceGameMode::RegisterCheckpoint(int32 CheckpointIndex)
         FleetReplay.Freeze(FleetAttemptToken,FleetAttempt.BoundIdentity(),
             FinishTiming==latebrake::FinishTimingEligibility::Eligible &&
             FleetFinishReview.ValidRoster && FleetFinishReview.PlayerRouteValid);
+        // Materialize accepted six-car samples only after Freeze. Replay Studio
+        // never writes timing, awards, rankings, physics, or progression.
+        ReplayStudioSession=latebrake::studio::BuildFromFrozenCapture(FleetReplay);
+        ReplayStudioFrozenReview=ReplayStudioSession
+            ? latebrake::studio::BuildReviewSnapshot(*ReplayStudioSession)
+            : latebrake::studio::ReviewSnapshot{};
+        if (!latebrake::studio::ValidateReviewSnapshot(ReplayStudioFrozenReview))
+        {
+            ReplayStudioSession.reset();
+            ReplayStudioFrozenReview={};
+        }
         FleetAttempt.Finish(FleetAttemptToken);
         FleetFrameAuthority.Revoke();
         LastRaceCredits=0;

@@ -20,6 +20,9 @@
 #include "AI/FleetRaceReview.h"
 #include "Racing/FleetSlipstreamDraft.h"
 #include "Racing/FleetReplayCapture.h"
+#include "ReplayStudio/ReplayStudioNativeBridge.h"
+#include "ReplayStudio/ReplayStudioReviewSnapshot.h"
+#include <memory>
 #include "AI/FleetGridPresentation.h"
 #include "AI/FleetStartupWatchdog.h"
 #include "AI/FleetFrameAuthority.h"
@@ -184,6 +187,7 @@ public:
     latebrake::FleetRaceReview GetFleetRaceReview() const;
     void ObserveFleetReplayCar(const ALatebrakeCarPawn* Car,latebrake::PhysicalReplayCarSample Sample);
     latebrake::FleetReplayReview GetFleetReplayReview() const;
+    latebrake::studio::ReviewSnapshot GetReplayStudioReview() const;
     latebrake::PhysicalReplayPlaybackFrame EvaluateFleetReplay(double Seconds) const;
     void ObserveFleetRivalGate(const ALatebrakeRivalCar* Actor);
     void ObserveFleetRivalRecovery(const ALatebrakeRivalCar* Actor,bool Verified);
@@ -491,6 +495,9 @@ private:
     latebrake::FleetGateTimingJournal FleetGateTiming;
     latebrake::FleetPlayerTrafficJournal FleetPlayerTraffic;
     latebrake::FleetReplayCapture FleetReplay;
+    // Allocated only for a qualified, frozen experimental race replay.
+    std::unique_ptr<latebrake::studio::Session> ReplayStudioSession;
+    latebrake::studio::ReviewSnapshot ReplayStudioFrozenReview{};
     latebrake::FleetDecisionJournal FleetDecisions;
     latebrake::FleetRaceReview FleetFinishReview;
     std::array<TWeakObjectPtr<ALatebrakeCarPawn>,latebrake::StartGridCapacity> FleetBoundActors{};

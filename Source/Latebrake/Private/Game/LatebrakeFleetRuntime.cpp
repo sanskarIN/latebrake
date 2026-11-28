@@ -52,6 +52,8 @@ void ALatebrakeRaceGameMode::BeginExperimentalFleetAttempt()
     FleetGateTiming.Reset();
     FleetPlayerTraffic.Reset();
     FleetReplay.Reset();
+    ReplayStudioSession.reset();
+    ReplayStudioFrozenReview={};
     FleetDecisions.Reset();
     FleetFinishReview={};
     if (!IsExperimentalFleetRequested() && IsValid(RivalCar))
@@ -599,6 +601,12 @@ latebrake::FleetReplayReview ALatebrakeRaceGameMode::GetFleetReplayReview() cons
 {
     if (!IsExperimentalFleetRequested() || !Race.IsFinished()) return {};
     return FleetReplay.FrozenReview();
+}
+
+latebrake::studio::ReviewSnapshot ALatebrakeRaceGameMode::GetReplayStudioReview() const
+{
+    if (!IsExperimentalFleetRequested() || !Race.IsFinished()) return {};
+    return ReplayStudioFrozenReview;
 }
 
 latebrake::PhysicalReplayPlaybackFrame ALatebrakeRaceGameMode::EvaluateFleetReplay(double Seconds) const
