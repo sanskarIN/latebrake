@@ -5,6 +5,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <memory>
+#include <new>
+#include <utility>
 
 namespace latebrake::studio {
 
@@ -16,11 +19,34 @@ struct TimelineReceipt final {
 };
 
 // Immutable-snapshot-friendly chronological window backed by a bounded ring.
-// No allocations in recording, stable actor ordering, and never a simulation owner.
+// Allocate the fixed-capacity ring on first accepted evidence, not on the
+// caller stack. Subsequent recording and reset do not allocate. Actor order
+// remains stable; this timeline never owns simulation state.
 class Timeline final {
 public:
+    Timeline() noexcept = default;
+    // Preserve independent value semantics; checked callers can use CopyInto.
+    Timeline(const Timeline& other)
+        : frames_(other.frames_ ? std::make_unique<Storage>(*other.frames_) : nullptr),
+          oldest_(other.oldest_), size_(other.size_), refusals_(other.refusals_),
+          lastReject_(other.lastReject_) {}
+    Timeline& operator=(const Timeline& other) {
+        if(this!=&other) {
+            Timeline copy(other);
+            Swap(copy);
+        }
+        return *this;
+    }
+    Timeline(Timeline&& other) noexcept { Swap(other); }
+    Timeline& operator=(Timeline&& other) noexcept {
+        if(this!=&other) {
+            Timeline moved(std::move(other));
+            Swap(moved);
+        }
+        return *this;
+    }
     void Reset() noexcept {
-        frames_={};
+        if(frames_) frames_->fill(Frame{});
         oldest_=0;
         size_=0;
         refusals_=0;
@@ -32,7 +58,7 @@ public:
     Reject LastReject() const noexcept {return lastReject_;}
     const Frame* At(std::size_t index) const noexcept {
         if(index>=size_) return nullptr;
-        return &frames_[(oldest_+index)%MaximumSamples];
+        return &(*frames_)[(oldest_+index)%MaximumSamples];
     }
     const Frame* First() const noexcept {return At(0);}
     const Frame* Last() const noexcept {return size_==0?nullptr:At(size_-1);}
@@ -44,16 +70,16 @@ public:
         Reject bad=ValidateFrame(frame);
         if(bad==Reject::None && size_!=0)
             bad=ValidateTransition(*Last(),frame);
-        if(bad!=Reject::None) {
-            if(refusals_!=std::numeric_limits<std::uint64_t>::max()) ++refusals_;
-            lastReject_=bad;
-            return {bad,size_,Last()?Last()->sourceFrame:0,false};
+        if(bad!=Reject::None) return Refuse(bad);
+        if(!frames_) {
+            frames_.reset(new(std::nothrow) Storage{});
+            if(!frames_) return Refuse(Reject::CapacityExceeded);
         }
         if(size_<MaximumSamples) {
-            frames_[(oldest_+size_)%MaximumSamples]=frame;
+            (*frames_)[(oldest_+size_)%MaximumSamples]=frame;
             ++size_;
         } else {
-            frames_[oldest_]=frame;
+            (*frames_)[oldest_]=frame;
             oldest_=(oldest_+1u)%MaximumSamples;
         }
         lastReject_=Reject::None;
@@ -129,15 +155,31 @@ public:
         return std::nullopt;
     }
     bool CopyInto(Timeline& destination) const noexcept {
-        destination.Reset();
+        if(this==&destination) return true;
+        // Make the copy before changing the destination; an allocation
+        // failure must never discard a separate existing review.
+        Timeline candidate;
         for(std::size_t i=0;i<size_;++i)
-            if(!destination.Record(*At(i)).accepted) {
-                destination.Reset(); return false;
-            }
+            if(!candidate.Record(*At(i)).accepted) return false;
+        destination.Swap(candidate);
         return true;
     }
 private:
-    std::array<Frame,MaximumSamples> frames_{};
+    using Storage=std::array<Frame,MaximumSamples>;
+    TimelineReceipt Refuse(Reject bad) noexcept {
+        if(refusals_!=std::numeric_limits<std::uint64_t>::max()) ++refusals_;
+        lastReject_=bad;
+        return {bad,size_,Last()?Last()->sourceFrame:0,false};
+    }
+    void Swap(Timeline& other) noexcept {
+        using std::swap;
+        frames_.swap(other.frames_);
+        swap(oldest_,other.oldest_);
+        swap(size_,other.size_);
+        swap(refusals_,other.refusals_);
+        swap(lastReject_,other.lastReject_);
+    }
+    std::unique_ptr<Storage> frames_{};
     std::size_t oldest_=0;
     std::size_t size_=0;
     std::uint64_t refusals_=0;
