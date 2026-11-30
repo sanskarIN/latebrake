@@ -117,6 +117,7 @@ test('yaw seam uses shortest arc rather than a full revolution',()=>{
   const r=analyzeKinematics(new ReplayTimeline(parseArchive(encodeFixture(frames))));
   const first=r.intervals.find(i=>i.slot===0&&i.firstIndex===0);
   assert.ok(first);
+  if(!first)throw new Error('Missing expected interval');
   assert.ok(Math.abs(first.headingChangeDegrees!-0.02*180/Math.PI)<1e-6);
 });
 test('per-car window rejects invalid selections and does not extrapolate',()=>{
