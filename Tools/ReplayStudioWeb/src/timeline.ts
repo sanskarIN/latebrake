@@ -1,5 +1,6 @@
-import {MAX_DELTA,EPS,MAX_FRAMES,ArchiveError,clamp01,
-  interpolateHeading,interpolateNumber,interpolatePoint,finite,validCar,validRange,
+import {MAX_DELTA,EPS,MAX_FRAMES,HEADER_BYTES,FRAME_BYTES,ArchiveError,clamp01,
+  interpolateHeading,interpolateNumber,interpolatePoint,finite,validCar,validFrame,
+  validTransition,validRange,checksumLabel,
   type Archive,type AnalysisRange,type CarRoster,type Frame,type Observation,
   type CarSample,type Slot,type TimeWindow,validSlot} from './domain.js';
 
@@ -28,6 +29,33 @@ export class ReplayTimeline {
   constructor(archive:Archive) {
     if(archive.frames.length<2||archive.frames.length>MAX_FRAMES)
       throw new ArchiveError('header','frame-count',12);
+    // This class is exported and can be constructed without parseArchive().
+    // Reject a forged caller-supplied Archive before it enters any reviewer,
+    // even though the canonical binary parser already performs these checks.
+    if(archive.imported!==true||archive.authoritative!==false||
+      archive.header.version!==2||archive.header.flags!==1||
+      archive.header.reserved!==0||archive.header.declaredFrames!==archive.frames.length)
+      throw new ArchiveError('header','flags',16);
+    if(archive.sizeBytes!==HEADER_BYTES+archive.frames.length*FRAME_BYTES+4||
+      !Number.isInteger(archive.checksum)||archive.checksum<0||
+      archive.checksum>0xffffffff)
+      throw new ArchiveError('header','length',12);
+    for(let index=0;index<archive.frames.length;index++) {
+      const current=archive.frames[index],reason=validFrame(current);
+      if(reason)throw new ArchiveError('frame',reason,
+        HEADER_BYTES+index*FRAME_BYTES,index);
+      if(index>0) {
+        const previous=archive.frames[index-1];
+        const transition=validTransition(previous,current);
+        if(transition)throw new ArchiveError('transition',transition,
+          HEADER_BYTES+index*FRAME_BYTES,index);
+      }
+    }
+    const first=archive.frames[0],last=archive.frames[archive.frames.length-1];
+    const identity=checksumLabel(archive.checksum)+'-'+archive.frames.length+
+      '-'+first.sourceFrame.toString()+'-'+last.sourceFrame.toString();
+    if(archive.identity!==identity)
+      throw new ArchiveError('header','length',12);
     // Keep source evidence independent from the caller's mutable archive,
     // including all nested six-car position and velocity vectors.
     const frames=Object.freeze(archive.frames.map(sealedFrame));

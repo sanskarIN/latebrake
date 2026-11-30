@@ -281,3 +281,16 @@ body[data-theme="light"] .toast.error{background:#fff3f5;border-color:#ce6b7c;co
 @media (prefers-reduced-motion:reduce){.triage-row{transition:none}.triage-row:hover{filter:none}}
 @media (max-width:690px){.triage-filter{margin:4px 10px 9px}.triage-list{padding:0 10px 12px;max-height:290px}}
 @media print{.triage-filter{display:none}.triage-list{max-height:none}.triage-entry{break-inside:avoid}}
+
+/* Offline kinematics evidence workbench */
+.kinematic-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:12px;margin:12px 0}
+.kinematic-controls label{display:grid;gap:6px;font-size:0.78rem}
+.kinematic-controls select{width:100%;min-width:0}
+.kinematic-episodes{display:grid;gap:10px;max-height:400px;margin:14px 0}
+.kinematic-episode{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border-radius:8px;border:1px solid var(--line,rgba(255,255,255,.12))}
+.kinematic-episode-info{flex:1;min-width:0}
+.kinematic-episode-info strong{font-size:.92rem}
+.kinematic-episode-info .inline-hint{margin:5px 0 0;overflow-wrap:anywhere}
+.kinematic-pagination{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.kinematic-pagination span{font-size:.82rem}
+@media(max-width:600px){.kinematic-episode{align-items:flex-start;flex-direction:column}}

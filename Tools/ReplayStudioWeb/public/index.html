@@ -306,6 +306,43 @@
             <div id="practiceList" class="practice-list scroll-region"></div>
             <p class="panel-footnote">These source-only suggestions cannot measure wheel grip, award goals or authorize official times.</p>
           </section>
+          <section class="panel kinematic-panel" aria-labelledby="kinematicTitle">
+            <div class="panel-header">
+              <div><p class="eyebrow">SAMPLED MOTION EVIDENCE</p>
+                <h2 id="kinematicTitle">Kinematics workbench</h2></div>
+              <span class="small-pill">SOURCE ONLY</span>
+            </div>
+            <div class="kinematic-controls">
+              <label for="kinematicCar">Observed car
+                <select class="select" id="kinematicCar">
+                  <option value="0">Car 1</option><option value="1">Car 2</option>
+                  <option value="2">Car 3</option><option value="3">Car 4</option>
+                  <option value="4">Car 5</option><option value="5">Car 6</option>
+                </select>
+              </label>
+              <label for="kinematicFlag">Advisory measure
+                <select class="select" id="kinematicFlag">
+                  <option value="all">All observed signals</option>
+                  <option value="acceleration-spike">Acceleration changes</option>
+                  <option value="jerk-spike">Acceleration rate changes</option>
+                  <option value="yaw-spike">Heading changes</option>
+                  <option value="heading-motion-divergence">Motion / heading divergence</option>
+                  <option value="position-velocity-residual">Position / velocity residuals</option>
+                  <option value="opposed-pedals">Overlapping throttle / brake</option>
+                  <option value="contact-confidence">Contact confidence</option>
+                </select>
+              </label>
+            </div>
+            <p id="kinematicSummary" class="inline-hint" aria-live="polite">Open a local source recording.</p>
+            <p id="kinematicIssueCount" class="inline-hint">No archive analyzed yet.</p>
+            <div id="kinematicEpisodes" class="kinematic-episodes scroll-region"></div>
+            <div class="kinematic-pagination">
+              <button id="kinematicPrevious" class="button button-small button-muted" type="button" disabled>Previous</button>
+              <span id="kinematicPage" aria-live="polite">0 episodes</span>
+              <button id="kinematicNext" class="button button-small button-muted" type="button" disabled>Next</button>
+            </div>
+            <p class="panel-footnote">Finite differences from imported frames are advisory only. Missing frame IDs are not reconstructed, and no official physics, lap timing, collision or award judgment is made.</p>
+          </section>
           <section class="panel triage-panel" aria-labelledby="triageTitle">
             <div class="panel-header"><div><p class="eyebrow">CROSS-SIGNAL SOURCE REVIEW</p>
               <h2 id="triageTitle">Review triage</h2></div><span class="small-pill">ADVISORY ONLY</span></div>
