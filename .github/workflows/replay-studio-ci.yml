@@ -1,0 +1,42 @@
+name: Replay Studio portable checks
+on:
+  pull_request:
+    paths:
+      - "Source/Latebrake/Public/ReplayStudio/**"
+      - "Tools/ReplayStudio/**"
+      - "Tests/Standalone/ReplayStudio*"
+      - "Tests/Editor/ReplayStudio*"
+      - "Tests/ReplayStudio/**"
+      - ".github/workflows/replay-studio-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    name: ${{ matrix.os }} / ${{ matrix.compiler }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, compiler: gcc, cxx: g++ }
+          - { os: ubuntu-latest, compiler: clang-sanitized, cxx: clang++ }
+          - { os: windows-latest, compiler: msvc, cxx: cl }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        shell: bash
+        run: |
+          if [[ "${{ matrix.compiler }}" == "clang-sanitized" ]]; then
+            cmake -S Tests/ReplayStudio -B build/replay-studio -DCMAKE_CXX_COMPILER=clang++ -DREPLAY_STUDIO_ENABLE_SANITIZERS=ON
+          elif [[ "${{ matrix.compiler }}" == "gcc" ]]; then
+            cmake -S Tests/ReplayStudio -B build/replay-studio -DCMAKE_CXX_COMPILER=g++
+          else
+            cmake -S Tests/ReplayStudio -B build/replay-studio
+          fi
+      - name: Build
+        run: cmake --build build/replay-studio --config Debug --parallel 2
+      - name: Test
+        run: ctest --test-dir build/replay-studio -C Debug --output-on-failure --parallel 1
