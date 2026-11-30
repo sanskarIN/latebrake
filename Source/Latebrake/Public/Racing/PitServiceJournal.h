@@ -61,7 +61,8 @@ class PitServiceJournal final
 {
 public:
     static constexpr int Capacity = 8;
-    // An offline receipt cap, not authority to authorize native service.\n    static constexpr int StopLimit = 1000;
+    // An offline receipt cap, not authority to authorize native service.
+    static constexpr int StopLimit = 1000;
 
     void Reset() noexcept
     {
