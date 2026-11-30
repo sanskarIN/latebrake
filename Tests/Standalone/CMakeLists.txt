@@ -2725,3 +2725,46 @@ add_latebrake_portable_research_test(PlanarFootprintSweep)
 add_latebrake_portable_research_test(PlayerLapMotionJournal)
 add_latebrake_portable_research_test(PlayerSectorMotionReview)
 add_latebrake_portable_research_test(WholeRaceLapHistory)
+
+
+# Source-only coach CSV integration: portable parser and historical stats agree.
+function(add_latebrake_coach_csv_regression suffix)
+    set(target "latebrake_coach_csv_${suffix}")
+    add_executable(${target} "${suffix}Tests.cpp"
+        ../../Source/Latebrake/Private/Racing/DrivingSessionStats.cpp)
+    target_include_directories(${target} PRIVATE ../../Source/Latebrake/Public)
+    target_compile_features(${target} PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /WX)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME "CoachCsv${suffix}" COMMAND ${target})
+endfunction()
+add_latebrake_coach_csv_regression(CoachCsvBatch)
+add_latebrake_coach_csv_regression(CoachCsvBatchPairs)
+add_latebrake_coach_csv_regression(CoachCsvComparison)
+add_latebrake_coach_csv_regression(CoachCsvPolicy)
+add_latebrake_coach_csv_regression(CoachCsvQuality)
+add_latebrake_coach_csv_regression(CoachCsvWindowAudit)
+add_latebrake_coach_csv_regression(DrivingCoachIntegrity)
+add_latebrake_coach_csv_regression(DrivingSessionCoachIntegration)
+
+add_executable(latebrake_coach_telemetry_inspector
+    ../../Tools/CoachTelemetry/CoachTelemetryInspector.cpp
+    ../../Source/Latebrake/Private/Racing/DrivingSessionStats.cpp)
+target_include_directories(latebrake_coach_telemetry_inspector PRIVATE
+    ../../Source/Latebrake/Public)
+target_compile_features(latebrake_coach_telemetry_inspector PRIVATE cxx_std_20)
+if(MSVC)
+    target_compile_options(latebrake_coach_telemetry_inspector PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_coach_telemetry_inspector PRIVATE
+        -Wall -Wextra -Wpedantic -Werror)
+endif()
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME CoachCsvInspectorIntegration COMMAND ${CMAKE_COMMAND} -E env
+        "LATEBRAKE_COACH_INSPECTOR=$<TARGET_FILE:latebrake_coach_telemetry_inspector>"
+        "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../Editor/CoachCsvCliIntegrationTests.py")
+endif()
