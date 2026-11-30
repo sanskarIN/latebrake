@@ -30,6 +30,7 @@ import {SessionShelf} from './session-shelf.js';
 import {triageReplay,summarizeTriage} from './review-triage.js';
 import {diagnoseCapture} from './capture-diagnostics.js';
 import {calculatePace} from './pace-review.js';
+import {analyzeKinematics} from './kinematics-review.js';
 
 class ReplayStudioApp {
   private readonly player=new ReplayPlayer();
@@ -185,6 +186,11 @@ class ReplayStudioApp {
     addStat(box,'Frame gaps',String(timeline.sourceGaps),
       `${report.quality.missingSourceFrames} missing source frames`);
     addStat(box,'Advisory events',String(report.events.length),'No official judgments');
+    const kinematics=analyzeKinematics(timeline);
+    addStat(box,'Velocity / position review',
+      String(kinematics.cars.reduce((sum,car)=>sum+
+        car.flagCounts['position-velocity-residual'],0)),
+      'Source-only kinematic residual advisories; not a physics verdict');
   }
   private bindPlayback():void {
     el<HTMLButtonElement>('playPause').addEventListener('click',()=>{
