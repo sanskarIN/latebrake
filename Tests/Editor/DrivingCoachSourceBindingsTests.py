@@ -60,7 +60,7 @@ class DrivingCoachSourceBindingsTests(unittest.TestCase):
         )[1].split("const auto PitSummary", 1)[0]
         self.assertIn("const auto Coaching=Car->GetDrivingStats().GetCoachReview();", part)
         self.assertIn("LOCAL DRIVING COACH | OBSERVED CHASSIS ONLY", part)
-        self.assertIn("DrivingCoachMessageLabel(Coaching.Message)", part)
+        self.assertRegex(part, r"DrivingCoachMessageLabel\(\s*Coaching\.Message\s*\)")
         self.assertIn("BuildDrivingCoachReview(Coaching)", part)
         self.assertIn("BuildDrivingCoachGoals(Coaching)", part)
         self.assertIn("DrivingCoachGoalLabel(", part)

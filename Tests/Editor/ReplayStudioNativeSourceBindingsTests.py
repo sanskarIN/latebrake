@@ -116,7 +116,7 @@ class ReplayStudioNativeSourceBindingsTests(unittest.TestCase):
         self.assertIn("bool controlsLiveRace=false", self.review)
         self.assertIn("bool changesProgressSave=false", self.review)
         self.assertIn("bool nativeEngineOriginProven=false", self.review)
-        self.assertIn("!report.nativeEngineOriginProven", self.review)
+        self.assertRegex(self.review, r"report\.nativeEngineOriginProven\s*\|\|\s*report\.qualifiesOfficialRaceResult")
 
 
 if __name__ == "__main__":

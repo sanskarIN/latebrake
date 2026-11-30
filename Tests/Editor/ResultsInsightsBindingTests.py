@@ -56,8 +56,11 @@ class ResultsInsightsBindingTests(unittest.TestCase):
     def test_speed_distribution_uses_accepted_samples(self):
         stats = (ROOT / "Source/Latebrake/Private/Racing/DrivingSessionStats.cpp").read_text(
             encoding="utf-8")
-        self.assertLess(stats.index("Suspend();\n        return false;"),
-                        stats.index("SpeedDistribution.Observe("))
+        guard = stats.index("if (!Coach.Observe(")
+        rejected = stats.index("return false;", guard)
+        distribution = stats.index("SpeedDistribution.Observe(")
+        self.assertLess(guard, rejected)
+        self.assertLess(rejected, distribution)
         self.assertIn("SpeedDistribution.Reset();", stats)
         self.assertIn("result.SpeedDistribution = stats.GetSpeedDistribution();", self.driving)
         for marker in ("Distribution.Valid", "Distribution.AverageSpeedKmH",

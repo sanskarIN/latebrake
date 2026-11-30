@@ -17,7 +17,11 @@ class PlayerSectorMotionBindingTests(unittest.TestCase):
         gate = source.split("void ALatebrakeRaceGameMode::RegisterCheckpoint(", 1)[1]
         self.assertLess(gate.index("if (!Race.PassCheckpoint(CheckpointIndex))"),
                         gate.index("ObservePlayerSectorGate(CheckpointIndex"))
-        self.assertEqual(source.count("Race.Reset();\n    ResetPlayerSectorMotion();"), 2)
+        self.assertEqual(source.count("Race.Reset();"), 2)
+        self.assertEqual(source.count("ResetPlayerSectorMotion();"), 2)
+        for reset_block in source.split("Race.Reset();")[1:]:
+            self.assertLess(reset_block.index("ResetPlayerSectorMotion();"),
+                            reset_block.index("TrackLimits.Reset();"))
 
     def test_actual_driver_identity_and_motion(self):
         source = read("Source/Latebrake/Private/Game/LatebrakeSectorMotionRuntime.cpp")

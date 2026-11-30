@@ -21,6 +21,11 @@ class ReplayStudioCliTests(unittest.TestCase):
     fixture: Path
 
     def setUp(self) -> None:
+        # Generic editor-test discovery imports this file without building the
+        # native inspector/fixture. The dedicated Replay Studio CTest supplies
+        # both paths and remains the authoritative end-to-end CLI run.
+        if not hasattr(type(self), "inspector") or not hasattr(type(self), "fixture"):
+            self.skipTest("Replay Studio CLI executables are supplied by the CTest integration target")
         self.directory = tempfile.TemporaryDirectory(prefix="lb-studio-cli-")
         self.addCleanup(self.directory.cleanup)
         self.folder = Path(self.directory.name)

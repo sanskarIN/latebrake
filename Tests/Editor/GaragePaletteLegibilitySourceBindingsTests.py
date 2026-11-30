@@ -36,7 +36,7 @@ class GaragePaletteLegibilitySourceBindingsTests(unittest.TestCase):
         self.assertIn('#include "Garage/GaragePaletteLegibility.h"',self.hud)
         garage_page=self.hud.split("case latebrake::MenuPage::Garage:",1)[1].split(
             "case latebrake::MenuPage::Results:",1)[0]
-        self.assertIn("EvaluateGaragePaletteLegibility(PreviewId,ViewedLook)",garage_page)
+        self.assertRegex(garage_page, r"EvaluateGaragePaletteLegibility\(\s*PreviewId,\s*ViewedLook\s*\)")
         self.assertIn("SCHEMATIC LOOK",garage_page)
         self.assertIn("NOT A RENDERED CONTRAST AUDIT",garage_page)
         self.assertIn("GaragePaletteVisibilityLabel(",garage_page)
