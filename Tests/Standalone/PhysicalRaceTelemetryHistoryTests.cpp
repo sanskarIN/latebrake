@@ -1,4 +1,5 @@
 #include "PhysicalRaceTelemetryTestFixtures.h"
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <utility>
@@ -272,6 +273,29 @@ static void HeapBackedHistoryCopiesMovesAndResets()
             "reset history reuses heap-backed storage");
 }
 
+static void MultipleConcurrentHistoryObjects()
+{
+    // Multiple simultaneously live histories must not consume the
+    // Windows default thread stack merely by declaring their objects.
+    std::array<PhysicalRaceTelemetryHistory, 8> histories{};
+    const auto frame = MakeFrame();
+    for (auto& history : histories)
+    {
+        Require(history.Configure({}), "each heap-backed ring configures");
+        Require(history.Append(frame) == HistoryFault::None,
+                "each independent ring accepts its first source frame");
+    }
+    histories.front().Reset();
+    Require(histories.front().Empty(),
+            "reset clears only the selected bounded history");
+    for (std::size_t index = 1; index < histories.size(); ++index)
+    {
+        Require(histories[index].Size() == 1 &&
+                histories[index].NewestFirst(0) != nullptr,
+                "other simultaneously live history rings remain intact");
+    }
+}
+
 int main()
 {
     ConfigureAndReset();
@@ -283,5 +307,6 @@ int main()
     PairStatistics();
     FleetStatistics();
     HeapBackedHistoryCopiesMovesAndResets();
+    MultipleConcurrentHistoryObjects();
     std::cout << "PhysicalRaceTelemetryHistory OK\n";
 }
