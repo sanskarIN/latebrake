@@ -57,9 +57,10 @@ function validateNotes(notes){
   requireState(notes.includes('CANDIDATE REFERENCE ONLY')&&
     notes.includes('NOT PUBLISHED'),
     'Readiness notes must not impersonate a published release.');
-  requireState(!notes.includes('verified playable game')&&
-    !notes.includes('stable release'),
-    'Candidate notes contain an unsupported playability/stability claim.');
+  const normalized=notes.toLowerCase();
+  requireState(!normalized.includes('is a verified playable game')&&
+    !normalized.includes('is a stable release'),
+    'Candidate notes contain an unsupported positive playability/stability claim.');
   return true;
 }
 function validateChecks(checkRuns,candidateSha){
