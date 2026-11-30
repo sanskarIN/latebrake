@@ -2776,3 +2776,7 @@ foreach(name IN ITEMS PracticeAttemptSeries PracticeExperimentPlan
     target_sources(latebrake_research_${name} PRIVATE
         ../../Source/Latebrake/Private/Racing/RaceProgress.cpp)
 endforeach()
+# Whole-race end-to-end receipt tests exercise the same non-header-only
+# current race clock; link production code rather than providing test stubs.
+target_sources(latebrake_research_WholeRaceLapHistory PRIVATE
+    ../../Source/Latebrake/Private/Racing/RaceProgress.cpp)
