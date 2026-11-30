@@ -2780,3 +2780,63 @@ endforeach()
 # current race clock; link production code rather than providing test stubs.
 target_sources(latebrake_research_WholeRaceLapHistory PRIVATE
     ../../Source/Latebrake/Private/Racing/RaceProgress.cpp)
+
+# Standalone source-only fleet observation and presentation regression suites.
+# Native six-car runtime remains unmerged; these tests confer no race authority.
+add_latebrake_portable_research_test(ExperimentalFleetLiveRecovery)
+add_latebrake_portable_research_test(FleetDecisionJournal)
+add_latebrake_portable_research_test(FleetFrameAuthority)
+add_latebrake_portable_research_test(FleetGateTimingJournal)
+add_latebrake_portable_research_test(FleetGridPresentation)
+add_latebrake_portable_research_test(FleetHeadwayGovernor)
+add_latebrake_portable_research_test(FleetLineAim)
+add_latebrake_portable_research_test(FleetPaceReview)
+add_latebrake_portable_research_test(FleetPassingLane)
+add_latebrake_portable_research_test(FleetPlayerTraffic)
+add_latebrake_portable_research_test(FleetQueueDeferral)
+add_latebrake_portable_research_test(FleetRaceReview)
+add_latebrake_portable_research_test(FleetReplayCapture)
+add_latebrake_portable_research_test(FleetReplayPanel)
+add_latebrake_portable_research_test(FleetSlipstreamDraft)
+add_latebrake_portable_research_test(FleetStartupWatchdog)
+add_latebrake_portable_research_test(GarageCatalogCache)
+add_latebrake_portable_research_test(GarageComparisonPanel)
+add_latebrake_portable_research_test(GarageLookPresets)
+add_latebrake_portable_research_test(GarageUnlockRoutePanel)
+add_latebrake_portable_research_test(HudDriveCommandPanel)
+add_latebrake_portable_research_test(HudRaceRadar)
+add_latebrake_portable_research_test(HudRaceStatusPanel)
+add_latebrake_portable_research_test(LapMotionResultsPanel)
+add_latebrake_portable_research_test(PracticeGateResultsPanel)
+add_latebrake_portable_research_test(ProfileOverviewPanel)
+add_latebrake_portable_research_test(RaceResultsOverview)
+add_latebrake_portable_research_test(SectorMotionResultsPanel)
+target_sources(latebrake_research_RaceResultsOverview PRIVATE
+    ../../Source/Latebrake/Private/Racing/RaceProgress.cpp)
+
+# Non-shipping, source-only log analyzers. The fixtures are synthetic,
+# and their acceptance never counts as a native UE5.8/Win64 playtest.
+if(Python3_Interpreter_FOUND)
+    add_test(NAME OfflineFleetAuditParser COMMAND
+        "${Python3_EXECUTABLE}" -m unittest discover
+        -s "${CMAKE_CURRENT_SOURCE_DIR}/../Editor" -p "FleetAuditLogTests.py")
+    add_test(NAME OfflineSectorMotionAuditParser COMMAND
+        "${Python3_EXECUTABLE}" -m unittest discover
+        -s "${CMAKE_CURRENT_SOURCE_DIR}/../Editor" -p "SectorMotionAuditTests.py")
+endif()
+
+# Read-only source evidence models: no native driver or gameplay authority.
+add_latebrake_portable_research_test(RivalNearMerge)
+add_latebrake_portable_research_test(GateAwareRacePace)
+add_latebrake_portable_research_test(PitServiceJournal)
+add_latebrake_portable_research_test(TrackLimitsMotionAdmission)
+add_latebrake_portable_research_test(TrackLimitsSession)
+target_sources(latebrake_research_GateAwareRacePace PRIVATE
+    ../../Source/Latebrake/Private/Racing/RaceProgress.cpp)
+target_sources(latebrake_research_TrackLimitsSession PRIVATE
+    ../../Source/Latebrake/Private/Racing/RaceProgress.cpp)
+
+# Source-only original asphalt and arcade contact audit; no fake tire load.
+add_latebrake_portable_research_test(ArcadeSkidRoadGeometry)
+add_latebrake_portable_research_test(ArcadeSkidProbeObservation)
+add_latebrake_portable_research_test(ArcadeSkidGeometryIntegration)

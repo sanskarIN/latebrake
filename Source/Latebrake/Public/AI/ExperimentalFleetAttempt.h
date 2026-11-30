@@ -37,7 +37,8 @@ enum class FleetAttemptFault
     MissingActor,
     InvalidPhysics,
     UnexpectedGreen,
-    InvalidFrame
+    InvalidFrame,
+    GridTimeout // pre-GO watchdog failure; appended to preserve existing fault values
 };
 
 struct FleetAttemptConfig final
@@ -161,6 +162,21 @@ public:
         if (attempt == State.AttemptToken && CanAttemptSpawn())
         {
             Fail(FleetAttemptFault::SpawnFailed, -1);
+        }
+    }
+
+    // A source-only pre-GO watchdog may explicitly fail an incomplete
+    // experimental roster/grid. Foreign or already-running attempts are
+    // never affected. This does not make a start, spawn actors, or award
+    // an official race result.
+    void ReportGridTimeout(std::uint64_t attempt) noexcept
+    {
+        if (attempt==State.AttemptToken && State.Required &&
+            (State.Phase==FleetAttemptPhase::AwaitingRoster ||
+             State.Phase==FleetAttemptPhase::AwaitingGrid ||
+             State.Phase==FleetAttemptPhase::CountdownQualified))
+        {
+            Fail(FleetAttemptFault::GridTimeout,State.Grid.Slot);
         }
     }
 
