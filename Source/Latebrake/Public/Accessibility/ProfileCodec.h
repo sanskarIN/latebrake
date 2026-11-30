@@ -4,6 +4,7 @@
 #include "Accessibility/ProfileValidation.h"
 
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -116,10 +117,84 @@ inline AxisCalibration LoadAxis(
     return axis;
 }
 
-inline std::uint64_t ComputeSnapshotChecksum(ProfileSnapshot snapshot) noexcept
+inline std::uint64_t HashU64Canonical(
+    std::uint64_t value,
+    std::uint64_t seed) noexcept
 {
-    snapshot.header.checksum = 0;
-    return HashBytes(&snapshot, sizeof(snapshot));
+    std::array<unsigned char, 8> bytes{};
+    for (std::size_t i = 0; i < bytes.size(); ++i)
+    {
+        bytes[i] = static_cast<unsigned char>((value >> (i * 8u)) & 0xffu);
+    }
+    return HashBytes(bytes.data(), bytes.size(), seed);
+}
+
+inline std::uint64_t HashDoubleCanonical(
+    double value,
+    std::uint64_t seed) noexcept
+{
+    return HashU64Canonical(std::bit_cast<std::uint64_t>(value), seed);
+}
+
+inline std::uint64_t ComputeSnapshotChecksum(const ProfileSnapshot& snapshot) noexcept
+{
+    std::uint64_t hash = 1469598103934665603ull;
+    hash = HashU64Canonical(snapshot.header.magic, hash);
+    hash = HashU64Canonical(snapshot.header.schema, hash);
+    hash = HashU64Canonical(snapshot.header.revision, hash);
+    hash = HashU64Canonical(snapshot.header.bindingCount, hash);
+    hash = HashU64Canonical(snapshot.header.calibrationCount, hash);
+    hash = HashBytes(snapshot.name.data(), snapshot.name.size(), hash);
+
+    for (const auto& binding : snapshot.bindings)
+    {
+        hash = HashU64Canonical(binding.action, hash);
+        hash = HashU64Canonical(binding.context, hash);
+        hash = HashU64Canonical(binding.device, hash);
+        hash = HashU64Canonical(binding.kind, hash);
+        hash = HashU64Canonical(binding.inverted, hash);
+        hash = HashU64Canonical(binding.code, hash);
+        hash = HashU64Canonical(binding.subcode, hash);
+        hash = HashDoubleCanonical(binding.scale, hash);
+    }
+    for (const auto& calibration : snapshot.calibrations)
+    {
+        hash = HashU64Canonical(calibration.device, hash);
+        hash = HashU64Canonical(calibration.flags, hash);
+        for (const double value : calibration.values)
+        {
+            hash = HashDoubleCanonical(value, hash);
+        }
+    }
+    const auto& preferences = snapshot.preferences;
+    for (const double value : preferences.haptics)
+    {
+        hash = HashDoubleCanonical(value, hash);
+    }
+    for (const double value : preferences.readability)
+    {
+        hash = HashDoubleCanonical(value, hash);
+    }
+    for (const double value : preferences.motion)
+    {
+        hash = HashDoubleCanonical(value, hash);
+    }
+    for (const double value : preferences.assists)
+    {
+        hash = HashDoubleCanonical(value, hash);
+    }
+    hash = HashU64Canonical(preferences.hapticsEnabled, hash);
+    hash = HashU64Canonical(preferences.textScale, hash);
+    hash = HashU64Canonical(preferences.highContrast, hash);
+    hash = HashU64Canonical(preferences.reduceFlashing, hash);
+    hash = HashU64Canonical(preferences.colorIndependent, hash);
+    hash = HashU64Canonical(preferences.motionPreset, hash);
+    hash = HashU64Canonical(preferences.horizonLock, hash);
+    hash = HashU64Canonical(preferences.steeringAssist, hash);
+    hash = HashU64Canonical(preferences.throttleAssist, hash);
+    hash = HashU64Canonical(preferences.brakingAssist, hash);
+    hash = HashU64Canonical(preferences.preferredDevice, hash);
+    return hash;
 }
 
 inline ProfileSnapshot EncodeProfileSnapshot(const ControlProfile& profile)
