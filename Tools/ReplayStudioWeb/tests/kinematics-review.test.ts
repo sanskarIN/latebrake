@@ -186,3 +186,78 @@ test('permissive settings never allow derivatives across a missing source frame'
     assert.equal(item.positionVelocityResidualMeters,null);
   }
 });
+
+test('jerk spike magnitude is m/s³, not the acceleration magnitude',()=>{
+  let frames=makeFrames(6);
+  frames=modify(frames,2,1,car=>({
+    ...car,velocity:{...car.velocity,x:car.velocity.x+400}
+  }));
+  frames=modify(frames,3,1,car=>({
+    ...car,velocity:{...car.velocity,x:car.velocity.x-400}
+  }));
+  const r=analyzeKinematics(new ReplayTimeline(parseArchive(encodeFixture(frames))));
+  const own=r.intervals.filter(i=>i.slot===1);
+  assert.equal(own[0].jerkMps3,null);
+  assert.ok(own.slice(1).some(i=>i.jerkMps3!==null&&i.jerkMps3>1000));
+  const peak=Math.max(...own.map(i=>i.jerkMps3??0));
+  assert.ok(peak>r.cars[1].peakAccelerationMps2);
+  assert.ok(Math.abs(r.cars[1].peakJerkMps3-peak)<1e-8);
+  const flagged=own.filter(i=>i.flags.includes('jerk-spike'));
+  assert.ok(flagged.length>0);
+  for(const episode of r.episodes.filter(e=>e.slot===1&&e.kind==='jerk-spike')) {
+    const observed=own.filter(i=>i.firstSource>=episode.firstSource&&
+      i.lastSource<=episode.lastSource&&i.flags.includes('jerk-spike'));
+    assert.ok(observed.length>0);
+    assert.equal(episode.peakMetric,Math.max(...observed.map(i=>i.jerkMps3??0)));
+  }
+});
+test('no jerk is inferred across a missing captured source interval',()=>{
+  const frames=makeFrames(7).map((f,i)=>({
+    ...f,sourceFrame:f.sourceFrame+BigInt(i>=3?2:0)
+  }));
+  const report=analyzeKinematics(new ReplayTimeline(parseArchive(encodeFixture(frames))));
+  const gap=report.intervals.filter(i=>i.lastIndex===3);
+  const immediateAfter=report.intervals.filter(i=>i.lastIndex===4);
+  assert.equal(gap.length,6);
+  assert.equal(immediateAfter.length,6);
+  for(const i of [...gap,...immediateAfter]) {
+    assert.equal(i.jerkMps3,null);
+    assert.ok(!i.flags.includes('jerk-spike'));
+  }
+});
+test('episode cap selects earliest event across cars, not car 1 by iteration',()=>{
+  const base=analyzeKinematics(timeline(4)).intervals[0];
+  const latest={...base,slot:0 as const,firstSource:3n,lastSource:4n,
+    firstIndex:2,lastIndex:3,startSeconds:0.15,endSeconds:0.20,
+    flags:['opposed-pedals' as const],inputConflict:0.9};
+  const earliest={...base,slot:5 as const,firstSource:1n,lastSource:2n,
+    firstIndex:0,lastIndex:1,startSeconds:0.05,endSeconds:0.10,
+    flags:['opposed-pedals' as const],inputConflict:0.8};
+  const settings={...DEFAULT_KINEMATIC_SETTINGS,maximumEpisodes:1};
+  const episodes=groupKinematicEpisodes([latest,earliest],settings);
+  assert.equal(episodes.length,1);
+  assert.equal(episodes[0].slot,5);
+  assert.equal(episodes[0].peakMetric,0.8);
+});
+test('bounded episodes are deterministic when input intervals are shuffled',()=>{
+  const seed=analyzeKinematics(timeline(5)).intervals[0];
+  const events=Array.from({length:6},(_,slot)=>({
+    ...seed,slot:slot as 0|1|2|3|4|5,
+    firstIndex:slot,lastIndex:slot+1,
+    firstSource:BigInt(slot+1),lastSource:BigInt(slot+2),
+    startSeconds:(6-slot)*0.05,endSeconds:(7-slot)*0.05,
+    flags:['contact-confidence' as const],minimumRoadConfidence:0.1
+  }));
+  const settings={...DEFAULT_KINEMATIC_SETTINGS,maximumEpisodes:3};
+  const expected=groupKinematicEpisodes(events,settings);
+  const reversed=groupKinematicEpisodes([...events].reverse(),settings);
+  assert.deepEqual(reversed,expected);
+  assert.deepEqual(expected.map(x=>x.slot),[5,4,3]);
+});
+test('review settings are snapshotted and cannot be changed after analysis',()=>{
+  const settings={...DEFAULT_KINEMATIC_SETTINGS,maximumEpisodes:8};
+  const report=analyzeKinematics(timeline(8),settings);
+  settings.maximumEpisodes=1024;
+  assert.equal(report.settings.maximumEpisodes,8);
+  assert.ok(Object.isFrozen(report.settings));
+});

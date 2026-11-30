@@ -18,6 +18,15 @@ const DISPLAY:Readonly<Record<KinematicFlag,string>>={
   'opposed-pedals':'Concurrent throttle and brake',
   'contact-confidence':'Reduced contact confidence'
 };
+const METRIC_UNIT:Readonly<Record<KinematicFlag,string>>={
+  'acceleration-spike':'m/s²',
+  'jerk-spike':'m/s³',
+  'yaw-spike':'°/s',
+  'heading-motion-divergence':'°',
+  'position-velocity-residual':'m',
+  'opposed-pedals':'normalized pedal overlap',
+  'contact-confidence':'confidence deficit'
+};
 export interface KinematicJump {
   readonly time:number;readonly slot:Slot;
   readonly firstSource:bigint;readonly lastSource:bigint;
@@ -106,7 +115,8 @@ export class KinematicsWorkbench {
         node('p',{className:'inline-hint',text:
           secondsLabel(episode.startSeconds)+' – '+secondsLabel(episode.endSeconds)+
           ' · '+String(episode.observedIntervals)+' observed interval(s) · '+
-          numberLabel(episode.peakMetric,3)+' sampled advisory peak'}));
+          numberLabel(episode.peakMetric,3)+' '+METRIC_UNIT[episode.kind]+
+          ' sampled advisory peak'}));
       card.append(detail,button('Inspect source',()=>this.onJump?.({
         time:episode.startSeconds,slot:episode.slot,
         firstSource:episode.firstSource,lastSource:episode.lastSource,

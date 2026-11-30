@@ -49,6 +49,8 @@ export interface KinematicInterval {
   readonly integratedVelocityDistanceMeters:number;
   readonly positionVelocityResidualMeters:number|null;
   readonly velocityAccelerationMps2:number|null;
+  /** Difference of adjacent interval accelerations / midpoint dt (m/s³). */
+  readonly jerkMps3:number|null;
   readonly accelerationX:number|null;
   readonly accelerationY:number|null;
   readonly accelerationZ:number|null;
@@ -218,7 +220,7 @@ function buildInterval(a:Frame,b:Frame,slot:Slot,index:number,
     firstSpeedMps:vs,lastSpeedMps:ve,
     measuredDisplacementMeters:dx,integratedVelocityDistanceMeters:integrated,
     positionVelocityResidualMeters:residual,
-    velocityAccelerationMps2:accelerationSize,
+    velocityAccelerationMps2:accelerationSize,jerkMps3:null,
     accelerationX:acceleration?.x??null,
     accelerationY:acceleration?.y??null,
     accelerationZ:acceleration?.z??null,
@@ -246,11 +248,57 @@ function withJerk(intervals:readonly KinematicInterval[],
     const jerk=Math.hypot(now.accelerationX!-before!.accelerationX!,
       now.accelerationY!-before!.accelerationY!,
       now.accelerationZ!-before!.accelerationZ!)/dt;
-    if(jerk>settings.highJerkMps3)
-      revised.push({...now,flags:[...now.flags,'jerk-spike']});
-    else revised.push(now);
+    revised.push({...now,jerkMps3:jerk,
+      flags:jerk>settings.highJerkMps3
+        ? [...now.flags,'jerk-spike'] : now.flags});
   }
   return revised;
+}
+/**
+ * The cap applies to the earliest global events, not to the first slots
+ * processed. A max-heap retains only K episodes in O(log K) per candidate.
+ * Source evidence can be arbitrarily interleaved; ordering never implies
+ * gameplay authority or extrapolation over a missing capture frame.
+ */
+function compareKinematicEpisodes(a:KinematicEpisode,b:KinematicEpisode):number {
+  const clock=a.startSeconds-b.startSeconds;
+  if(clock!==0)return clock;
+  if(a.slot!==b.slot)return a.slot-b.slot;
+  const kind=a.kind.localeCompare(b.kind);
+  if(kind!==0)return kind;
+  if(a.firstSource!==b.firstSource)
+    return a.firstSource<b.firstSource?-1:1;
+  if(a.lastSource!==b.lastSource)
+    return a.lastSource<b.lastSource?-1:1;
+  return a.endSeconds-b.endSeconds;
+}
+function retainEarliestEpisode(heap:KinematicEpisode[],
+  candidate:KinematicEpisode,capacity:number):void {
+  if(heap.length<capacity) {
+    heap.push(candidate);
+    let child=heap.length-1;
+    while(child>0) {
+      const parent=(child-1)>>1;
+      if(compareKinematicEpisodes(heap[parent],heap[child])>=0)break;
+      [heap[parent],heap[child]]=[heap[child],heap[parent]];
+      child=parent;
+    }
+    return;
+  }
+  if(compareKinematicEpisodes(candidate,heap[0])>=0)return;
+  heap[0]=candidate;
+  let index=0;
+  while(true) {
+    const left=index*2+1,right=left+1;
+    let latest=index;
+    if(left<heap.length&&
+      compareKinematicEpisodes(heap[left],heap[latest])>0)latest=left;
+    if(right<heap.length&&
+      compareKinematicEpisodes(heap[right],heap[latest])>0)latest=right;
+    if(latest===index)return;
+    [heap[index],heap[latest]]=[heap[latest],heap[index]];
+    index=latest;
+  }
 }
 /** Only neighboring source intervals of the same car form an episode. */
 export function groupKinematicEpisodes(intervals:readonly KinematicInterval[],
@@ -263,11 +311,11 @@ export function groupKinematicEpisodes(intervals:readonly KinematicInterval[],
       if(!run.length)return;
       const first=run[0],last=run[run.length-1];
       const duration=last.endSeconds-first.startSeconds;
-      if(duration>=settings.minimumEpisodeSeconds&&result.length<settings.maximumEpisodes) {
+      if(duration>=settings.minimumEpisodeSeconds) {
         const metric=(i:KinematicInterval):number=>{
           switch(kind) {
             case 'acceleration-spike':return i.velocityAccelerationMps2??0;
-            case 'jerk-spike':return i.velocityAccelerationMps2??0;
+            case 'jerk-spike':return i.jerkMps3??0;
             case 'yaw-spike':return Math.abs(i.yawDegreesPerSecond??0);
             case 'heading-motion-divergence':return Math.abs(i.lastSlipDegrees??0);
             case 'position-velocity-residual':return i.positionVelocityResidualMeters??0;
@@ -275,11 +323,13 @@ export function groupKinematicEpisodes(intervals:readonly KinematicInterval[],
             case 'contact-confidence':return 1-i.minimumRoadConfidence;
           }
         };
-        result.push({slot:s as Slot,kind,startSeconds:first.startSeconds,
+        retainEarliestEpisode(result,{
+          slot:s as Slot,kind,startSeconds:first.startSeconds,
           endSeconds:last.endSeconds,firstSource:first.firstSource,
           lastSource:last.lastSource,observedIntervals:run.length,
           peakMetric:Math.max(...run.map(metric)),observedDurationSeconds:duration,
-          containsMissingFrames:false,advisoryOnly:true});
+          containsMissingFrames:false,advisoryOnly:true
+        },settings.maximumEpisodes);
       }
       run=[];
     };
@@ -293,8 +343,7 @@ export function groupKinematicEpisodes(intervals:readonly KinematicInterval[],
     }
     flush();
   }
-  return result.sort((a,b)=>a.startSeconds-b.startSeconds||
-    a.slot-b.slot||a.kind.localeCompare(b.kind)).slice(0,settings.maximumEpisodes);
+  return result.sort(compareKinematicEpisodes);
 }
 export function analyzeKinematics(timeline:ReplayTimeline,
   settings:KinematicSettings=DEFAULT_KINEMATIC_SETTINGS):KinematicReport {
@@ -323,15 +372,7 @@ export function analyzeKinematics(timeline:ReplayTimeline,
       speed(f.cars[slot].velocity),0)/timeline.frames.length;
     const peaks=timeline.frames.reduce((best,f)=>
       Math.max(best,speed(f.cars[slot].velocity)),0);
-    const maxJerk=qualified.reduce((maximum,i,index)=>{
-      const prev=index>0?qualified[index-1]:null;
-      if(prev===null||prev.lastSource!==i.firstSource||
-        i.accelerationX===null||prev.accelerationX===null)return maximum;
-      const dt=(prev.dt+i.dt)/2;
-      return Math.max(maximum,Math.hypot(i.accelerationX-prev.accelerationX,
-        i.accelerationY!-prev.accelerationY!,
-        i.accelerationZ!-prev.accelerationZ!)/dt);
-    },0);
+    const maxJerk=peak(i=>i.jerkMps3??0);
     summaries.push({slot:slot as Slot,
       observedIntervals:own.length,eligibleIntervals:qualified.length,
       gapIntervals:own.filter(i=>!i.sourceContinuous).length,
@@ -347,7 +388,9 @@ export function analyzeKinematics(timeline:ReplayTimeline,
       peakSlipDegrees:peak(i=>Math.abs(i.lastSlipDegrees??0)),
       flagCounts:count,sourceOnly:true});
   }
-  return {identity:timeline.identity,settings,cars:summaries,intervals,
+  // Review preferences must not be mutable through a caller-owned object.
+  return {identity:timeline.identity,settings:Object.freeze({...settings}),
+    cars:summaries,intervals,
     episodes:groupKinematicEpisodes(intervals,settings),
     sampledIntervals:timeline.size-1,
     derivativeEligibleIntervals:intervals.filter(i=>i.eligibleForDerivatives).length/CAR_COUNT,
