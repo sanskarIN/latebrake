@@ -2824,3 +2824,14 @@ if(Python3_Interpreter_FOUND)
         "${Python3_EXECUTABLE}" -m unittest discover
         -s "${CMAKE_CURRENT_SOURCE_DIR}/../Editor" -p "SectorMotionAuditTests.py")
 endif()
+
+# Read-only source evidence models: no native driver or gameplay authority.
+add_latebrake_portable_research_test(RivalNearMerge)
+add_latebrake_portable_research_test(GateAwareRacePace)
+add_latebrake_portable_research_test(PitServiceJournal)
+add_latebrake_portable_research_test(TrackLimitsMotionAdmission)
+add_latebrake_portable_research_test(TrackLimitsSession)
+target_sources(latebrake_research_GateAwareRacePace PRIVATE
+    ../../Source/Latebrake/Private/Racing/RaceProgress.cpp)
+target_sources(latebrake_research_TrackLimitsSession PRIVATE
+    ../../Source/Latebrake/Private/Racing/RaceProgress.cpp)
