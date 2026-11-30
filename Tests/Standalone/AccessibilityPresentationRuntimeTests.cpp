@@ -2,6 +2,7 @@
 #include "AccessibilityPresentationTestSupport.h"
 #include <array>
 #include <iostream>
+#include <limits>
 
 int main()
 {
@@ -10,6 +11,12 @@ int main()
     AccessibilityPresentationRuntime runtime;
     auto prefs=DefaultPresentationPreferences();
     Require(runtime.Initialize(prefs,0.0),"initialize");
+    Require(AnnouncementDedupeKey(0x2001u)==0x2001u,
+            "bounded semantic key preserved");
+    Require(AnnouncementDedupeKey(
+                static_cast<std::uint64_t>(
+                    std::numeric_limits<std::uint32_t>::max()) + 1u)==0u,
+            "oversized semantic key disables dedupe without truncation");
     PresentationFrameInput frame;
     frame.timestampSeconds=1.0;
     frame.viewportWidth=1920;

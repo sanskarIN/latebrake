@@ -13,6 +13,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
 
 namespace latebrake::accessibility
 {
@@ -66,6 +67,17 @@ struct PresentationFrameInput final
                race.Valid();
     }
 };
+
+inline std::uint32_t AnnouncementDedupeKey(std::uint64_t key) noexcept
+{
+    if (key == 0 ||
+        key > static_cast<std::uint64_t>(
+            std::numeric_limits<std::uint32_t>::max()))
+    {
+        return 0;
+    }
+    return static_cast<std::uint32_t>(key);
+}
 
 struct PresentationFrameOutput final
 {
@@ -204,7 +216,7 @@ public:
                     AccessibilityAnnouncement announcement;
                     announcement.text = item.text;
                     announcement.timestampSeconds = input.timestampSeconds;
-                    announcement.dedupeKey = item.key;
+                    announcement.dedupeKey = AnnouncementDedupeKey(item.key);
                     announcement.minimumVisibleSeconds =
                         std::max(0.75, cue.minimumVisibleSeconds);
                     announcement.priority =
