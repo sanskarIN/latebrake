@@ -107,7 +107,12 @@ void FastReferenceChangesOnlyAfterCompletedLap() {
         projection.LapsRemaining==1 &&
         projection.RemainingLaterLapsSeconds==0.0,
         "the current best physical fee-free lap, not a synthetic sector ideal");
-    CompleteLap(race,1.0);
+    // The third lap's first gate was already observed above. Complete only
+    // the remaining ordered gates, never replay an accepted checkpoint.
+    for(int gate=1;gate<4;++gate) {
+        race.Advance(1.0);
+        Require(race.PassCheckpoint(gate),"finish each remaining real gate");
+    }
     Require(race.IsFinished() &&
         ProjectGateAwareRacePace(race).Status==GatePaceStatus::Unavailable,
         "finished event must not keep stale projected finish estimates");
