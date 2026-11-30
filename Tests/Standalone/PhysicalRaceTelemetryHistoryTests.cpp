@@ -1,6 +1,8 @@
 #include "PhysicalRaceTelemetryTestFixtures.h"
+#include <array>
 #include <cmath>
 #include <iostream>
+#include <utility>
 
 using namespace latebrake::racecraft::telemetry;
 using namespace latebrake::racecraft::telemetry::test;
@@ -235,6 +237,83 @@ static void FleetStatistics()
             "fleet history reports minimum physical sensor confidence");
 }
 
+static_assert(sizeof(PhysicalRaceTelemetryHistory) < 1024,
+              "The telemetry history ring must remain off the Windows stack");
+
+static void HeapBackedHistoryCopiesMovesAndResets()
+{
+    auto original = BuildStableHistory(12);
+    const auto* originalLatest = original.NewestFirst(0);
+    Require(originalLatest != nullptr, "original history has a latest frame");
+
+    PhysicalRaceTelemetryHistory copied = original;
+    Require(copied.Size() == original.Size() &&
+            copied.NewestFirst(0) != originalLatest &&
+            copied.NewestFirst(0)->Source.Cars[0].Identity.Frame ==
+                originalLatest->Source.Cars[0].Identity.Frame,
+            "history copy owns independent frame storage");
+
+    auto next = copied.NewestFirst(0)->Source;
+    Advance(next);
+    Require(copied.Append(next) == HistoryFault::None,
+            "copied history accepts a new independent frame");
+    Require(original.Size() == 12 && copied.Size() == 13,
+            "modifying a copied history does not mutate the original");
+
+    PhysicalRaceTelemetryHistory moved = std::move(copied);
+    Require(moved.Size() == 13 && moved.NewestFirst(0) &&
+            moved.NewestFirst(0)->Source.Cars[0].Identity.Frame ==
+                next.Cars[0].Identity.Frame,
+            "moved history preserves its frame data");
+    Require(copied.Empty() && copied.OldestFirst(0) == nullptr &&
+            copied.Append(MakeFrame()) == HistoryFault::InvalidSettings,
+            "moved-from ring remains safe and rejects use before configuration");
+    Require(copied.Configure({}) &&
+            copied.Append(MakeFrame()) == HistoryFault::None,
+            "moved-from ring safely rehydrates through configuration");
+
+    PhysicalRaceTelemetryHistory assigned;
+    assigned = std::move(moved);
+    Require(assigned.Size() == 13 && moved.Empty(),
+            "move assignment transfers the ring and empties its source");
+    Require(moved.Configure({}) &&
+            moved.Append(MakeFrame()) == HistoryFault::None,
+            "move-assigned source can reconfigure and accept a new frame");
+    auto* const sameHistory = &assigned;
+    assigned = std::move(*sameHistory);
+    Require(assigned.Size() == 13,
+            "self-move assignment preserves existing frame history");
+
+    assigned.Reset();
+    Require(assigned.Empty() && original.Size() == 12,
+            "reset clears only the moved history");
+    Require(assigned.Append(MakeFrame()) == HistoryFault::None,
+            "reset history reuses heap-backed storage");
+}
+
+static void MultipleConcurrentHistoryObjects()
+{
+    // Multiple simultaneously live histories must not consume the
+    // Windows default thread stack merely by declaring their objects.
+    std::array<PhysicalRaceTelemetryHistory, 8> histories{};
+    const auto frame = MakeFrame();
+    for (auto& history : histories)
+    {
+        Require(history.Configure({}), "each heap-backed ring configures");
+        Require(history.Append(frame) == HistoryFault::None,
+                "each independent ring accepts its first source frame");
+    }
+    histories.front().Reset();
+    Require(histories.front().Empty(),
+            "reset clears only the selected bounded history");
+    for (std::size_t index = 1; index < histories.size(); ++index)
+    {
+        Require(histories[index].Size() == 1 &&
+                histories[index].NewestFirst(0) != nullptr,
+                "other simultaneously live history rings remain intact");
+    }
+}
+
 int main()
 {
     ConfigureAndReset();
@@ -245,5 +324,7 @@ int main()
     CarStatistics();
     PairStatistics();
     FleetStatistics();
+    HeapBackedHistoryCopiesMovesAndResets();
+    MultipleConcurrentHistoryObjects();
     std::cout << "PhysicalRaceTelemetryHistory OK\n";
 }
