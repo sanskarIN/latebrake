@@ -472,15 +472,15 @@ private:
             const auto& clip=clips.Clips[i];
             const int slot=FindSlot(clip.FocusActor);
             if(slot<0 || !clip.Valid || clip.Session!=Attempt ||
-                clip.RepresentativeEventClockSeconds<clip.StartClockSeconds ||
-                clip.RepresentativeEventClockSeconds>clip.EndClockSeconds)
+                clip.FirstEventClockSeconds<clip.StartClockSeconds ||
+                clip.FirstEventClockSeconds>clip.EndClockSeconds)
                 continue;
-            const auto playback=Timeline.Evaluate(clip.RepresentativeEventClockSeconds);
+            const auto playback=Timeline.Evaluate(clip.FirstEventClockSeconds);
             if(!playback.Valid) continue;
             const auto& car=playback.Cars[static_cast<std::size_t>(slot)];
             if(!car.ProvenanceMatched || car.Actor!=clip.FocusActor) continue;
             out.Highlights[out.HighlightCount++]={true,slot,clip.SourceEvent,
-                clip.RepresentativeEventClockSeconds,clip.StartClockSeconds,clip.EndClockSeconds,
+                clip.FirstEventClockSeconds,clip.StartClockSeconds,clip.EndClockSeconds,
                 car.ObservedSpeedCmps*0.036,clip.EventsIncluded};
         }
         return out;

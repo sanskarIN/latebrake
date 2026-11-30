@@ -148,38 +148,50 @@ void RouteComposition()
     QueueFixture queue;
     RivalRouteProgress route;
     const auto sample=Queue();
-    for(int i=0;i<120;++i)
-    {
-        const auto hold=queue.Observe(0,0.1,sample);
-        auto obs=route.ObserveVerifiedGate(2500.0,0.0,0.1,false,hold.DeferStallRecovery);
-        Require(!obs.NeedsRecovery && !obs.Advanced,"verified wait defers stationary stall only");
-    }
+    // The queue is read-only evidence. On current main, the original
+    // four-argument physical gate observer is STILL the authority and has
+    // no traffic-deferral flag. Merely building a portable queue policy
+    // must never secretly alter that official route state.
     for(int i=0;i<80;++i)
     {
         const auto hold=queue.Observe(0,0.1,sample);
-        const auto obs=route.ObserveVerifiedGate(2500.0,0.0,0.1,false,hold.DeferStallRecovery);
-        Require(obs.NeedsRecovery==(i==79),"normal eight-second recovery after wait budget");
+        Require(hold.DeferStallRecovery,
+            "queue observer independently detects bounded waiting");
+        const auto observed=route.ObserveVerifiedGate(
+            2500.0,0.0,0.1,false);
+        Require(observed.NeedsRecovery==(i==79) &&
+            !observed.Advanced,
+            "stock route still requires real physical progress or recovery");
     }
-    Require(route.ReportRecoveryResult(false),"real pending outcome accepted");
-    Require(!queue.Observe(0,0.1,sample).DeferStallRecovery,
-        "same gate recovery does not refill wait");
-    const auto gate=route.ObserveVerifiedGate(0.0,1000.0,0.05,true,true);
+    Require(route.ReportRecoveryResult(false),
+        "real pending source recovery result closes the route transaction");
+    // Future native integration may explicitly opt into a queue allowance,
+    // but a source-only test cannot create that missing runtime API.
+    const auto gate=route.ObserveVerifiedGate(0.0,1000.0,0.05,true);
     Require(gate.Advanced && route.GetNextWaypoint()==1,
-        "verified forward crossing takes precedence over traffic deferral");
-    Require(queue.Observe(1,0.05,sample).DeferStallRecovery,"new route segment");
+        "verified forward gate crossing remains authoritative");
+    Require(queue.Observe(1,0.05,sample).DeferStallRecovery,
+        "new route segment independently changes observer budget");
     route.Reset();
     for(int i=0;i<80;++i)
     {
-        const auto obs=route.ObserveVerifiedGate(2500.0,1000.0,0.1,false,true);
-        Require(obs.NeedsRecovery==(i==79),"moving no-approach stall is never deferred");
+        const auto observed=route.ObserveVerifiedGate(
+            2500.0,0.0,0.1,false);
+        Require(observed.NeedsRecovery==(i==79),
+            "baseline route still measures eight seconds of stall");
     }
+    Require(route.ReportRecoveryResult(false),
+        "baseline recovery result accepted independently of queue");
     route.Reset();
     for(int i=0;i<80;++i)
     {
-        const auto obs=route.ObserveVerifiedGate(2500.0,0.0,0.1,false);
-        Require(obs.NeedsRecovery==(i==79),"legacy ordinary rival semantics unchanged");
+        const auto observed=route.ObserveVerifiedGate(
+            2500.0,1000.0,0.1,false);
+        Require(observed.NeedsRecovery==(i==79),
+            "moving without waypoint approach still requires recovery");
     }
 }
+
 }
 int main()
 {
