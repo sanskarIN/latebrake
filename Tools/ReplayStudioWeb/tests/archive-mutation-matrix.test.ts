@@ -168,3 +168,39 @@ test('untrusted frame mutations cannot change source archive identity silently',
   assert.equal(modified.frames.length,original.frames.length);
   assert.equal(modified.authoritative,false);
 });
+
+test('progress callbacks cannot mutate checksum-verified unread source frames',()=>{
+  const source=encodeFixture(makeFrames(72));
+  const expected=parseArchive(source);
+  const callbackFrames:number[]=[];
+  const actual=parseArchive(source,{onProgress(completed,total){
+    callbackFrames.push(completed);
+    assert.equal(total,72);
+    if(completed===32)source.fill(0);
+  }});
+  assert.deepEqual(callbackFrames,[32,64,72]);
+  assert.deepEqual(actual.frames,expected.frames);
+  assert.equal(actual.checksum,expected.checksum);
+  assert.equal(actual.identity,expected.identity);
+  assert.equal(source[0],0,'mutation affected only caller-owned bytes');
+});
+test('subarray offsets and ArrayBuffer inputs also decode from private snapshots',()=>{
+  const original=encodeFixture(makeFrames(65));
+  const expected=parseArchive(original);
+  const prefix=11;
+  const backing=new Uint8Array(original.length+prefix+19);
+  backing.fill(0x7f);
+  backing.set(original,prefix);
+  const selected=backing.subarray(prefix,prefix+original.length);
+  const subarray=parseArchive(selected,{onProgress(done){
+    if(done===32)backing.fill(0);
+  }});
+  assert.deepEqual(subarray.frames,expected.frames);
+  assert.equal(subarray.checksum,expected.checksum);
+  const raw=new Uint8Array(original);
+  const fromArrayBuffer=parseArchive(raw.buffer,{onProgress(done){
+    if(done===32)new Uint8Array(raw.buffer).fill(0);
+  }});
+  assert.deepEqual(fromArrayBuffer.frames,expected.frames);
+  assert.equal(fromArrayBuffer.identity,expected.identity);
+});
