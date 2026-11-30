@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace latebrake::racecraft::telemetry
@@ -116,11 +117,60 @@ struct FleetHistoryStats final
 class PhysicalRaceTelemetryHistory final
 {
 public:
+    PhysicalRaceTelemetryHistory() = default;
+    PhysicalRaceTelemetryHistory(const PhysicalRaceTelemetryHistory&) = default;
+    PhysicalRaceTelemetryHistory& operator=(const PhysicalRaceTelemetryHistory&) = default;
+
+    // Move the large allocation without copying frames, and leave the
+    // source in a safe, explicitly empty state.
+    PhysicalRaceTelemetryHistory(PhysicalRaceTelemetryHistory&& other) noexcept
+        : Settings(other.Settings),
+          Buffer(std::move(other.Buffer)),
+          Count(std::exchange(other.Count, 0)),
+          Next(std::exchange(other.Next, 0)),
+          AcceptedFrames(std::exchange(other.AcceptedFrames, 0)),
+          RejectedFrames(std::exchange(other.RejectedFrames, 0)),
+          EpochResets(std::exchange(other.EpochResets, 0)),
+          RosterResets(std::exchange(other.RosterResets, 0)),
+          LastFault(std::exchange(other.LastFault, HistoryFault::None))
+    {
+    }
+
+    PhysicalRaceTelemetryHistory& operator=(PhysicalRaceTelemetryHistory&& other) noexcept
+    {
+        if (this != &other)
+        {
+            Settings = other.Settings;
+            Buffer = std::move(other.Buffer);
+            Count = std::exchange(other.Count, 0);
+            Next = std::exchange(other.Next, 0);
+            AcceptedFrames = std::exchange(other.AcceptedFrames, 0);
+            RejectedFrames = std::exchange(other.RejectedFrames, 0);
+            EpochResets = std::exchange(other.EpochResets, 0);
+            RosterResets = std::exchange(other.RosterResets, 0);
+            LastFault = std::exchange(other.LastFault, HistoryFault::None);
+        }
+        return *this;
+    }
+
     bool Configure(TelemetrySettings settings = {}) noexcept
     {
         if (!ValidTelemetrySettings(settings))
         {
             return false;
+        }
+        // A moved-from history has no backing vector until reconfigured.
+        // Recover without violating the existing noexcept API contract.
+        if (Buffer.size() != TelemetryHistoryCapacity)
+        {
+            try
+            {
+                Buffer.resize(TelemetryHistoryCapacity);
+            }
+            catch (...)
+            {
+                return false;
+            }
         }
         Settings = settings;
         Reset();
@@ -141,7 +191,8 @@ public:
 
     HistoryFault Append(const Frame& frame) noexcept
     {
-        if (!ValidTelemetrySettings(Settings))
+        if (Buffer.size() != TelemetryHistoryCapacity ||
+            !ValidTelemetrySettings(Settings))
         {
             return Reject(HistoryFault::InvalidSettings);
         }

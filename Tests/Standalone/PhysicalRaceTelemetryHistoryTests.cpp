@@ -265,11 +265,28 @@ static void HeapBackedHistoryCopiesMovesAndResets()
             moved.NewestFirst(0)->Source.Cars[0].Identity.Frame ==
                 next.Cars[0].Identity.Frame,
             "moved history preserves its frame data");
+    Require(copied.Empty() && copied.OldestFirst(0) == nullptr &&
+            copied.Append(MakeFrame()) == HistoryFault::InvalidSettings,
+            "moved-from ring remains safe and rejects use before configuration");
+    Require(copied.Configure({}) &&
+            copied.Append(MakeFrame()) == HistoryFault::None,
+            "moved-from ring safely rehydrates through configuration");
 
-    moved.Reset();
-    Require(moved.Empty() && original.Size() == 12,
+    PhysicalRaceTelemetryHistory assigned;
+    assigned = std::move(moved);
+    Require(assigned.Size() == 13 && moved.Empty(),
+            "move assignment transfers the ring and empties its source");
+    Require(moved.Configure({}) &&
+            moved.Append(MakeFrame()) == HistoryFault::None,
+            "move-assigned source can reconfigure and accept a new frame");
+    assigned = std::move(assigned);
+    Require(assigned.Size() == 13,
+            "self-move assignment preserves existing frame history");
+
+    assigned.Reset();
+    Require(assigned.Empty() && original.Size() == 12,
             "reset clears only the moved history");
-    Require(moved.Append(MakeFrame()) == HistoryFault::None,
+    Require(assigned.Append(MakeFrame()) == HistoryFault::None,
             "reset history reuses heap-backed storage");
 }
 
