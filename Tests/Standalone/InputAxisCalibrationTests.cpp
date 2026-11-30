@@ -54,7 +54,7 @@ void SteeringCalibration()
     Require(!bad.Valid(), "oversized deadzone invalid");
 }
 
-void TriggerCalibration()
+void TriggerCalibrationBehavior()
 {
     TriggerCalibration trigger;
     Require(trigger.Valid(), "default trigger");
@@ -138,7 +138,7 @@ void MonotonicSweep()
 int main()
 {
     SteeringCalibration();
-    TriggerCalibration();
+    TriggerCalibrationBehavior();
     CenterEstimator();
     MonotonicSweep();
     std::cout << "Axis calibration tests passed.\n";
