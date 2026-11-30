@@ -122,6 +122,30 @@ void RandomizedSafeSourceFootprints() {
             "bounded interior strip remains fully visible and admissible");
     }
 }
+void EveryRoadSlabEnforcesItsOwnHalfExtents() {
+    for(int slab=1;slab<=4;++slab) {
+        const auto block=PlannedCollisionBlock(slab);
+        const auto inside=SourcePoint(slab,block.Center.X,block.Center.Y);
+        Require(IsArcadeSkidRoadPoint(slab,inside,RoadNormal()),
+            "center of each original asphalt piece is an eligible source hit");
+        auto edge=inside;
+        edge.X+=block.ScaleX*50.0-0.1;
+        Require(!IsArcadeSkidRoadPoint(slab,edge,RoadNormal()),
+            "each slab requires an inset from the world-space X edge");
+        edge=inside;
+        edge.Y-=block.ScaleY*50.0-0.1;
+        Require(!IsArcadeSkidRoadPoint(slab,edge,RoadNormal()),
+            "each slab requires an inset from the world-space Y edge");
+        edge=inside;
+        edge.X+=block.ScaleX*50.0-1.0;
+        Require(IsArcadeSkidRoadPoint(slab,edge,RoadNormal()),
+            "interior point independently uses source block dimensions");
+        edge=inside;
+        edge.Y+=block.ScaleY*50.0-1.0;
+        Require(IsArcadeSkidRoadPoint(slab,edge,RoadNormal()),
+            "interior orthogonal point accepted");
+    }
+}
 }
 int main() {
     OnlyAuthoredAsphaltBlocks();
@@ -129,5 +153,6 @@ int main() {
     ValidDecalRemainsWithinOneSlab();
     RendererTransformIntegrity();
     RandomizedSafeSourceFootprints();
+    EveryRoadSlabEnforcesItsOwnHalfExtents();
     std::cout<<"Original asphalt skid source and render geometry passed\n";
 }

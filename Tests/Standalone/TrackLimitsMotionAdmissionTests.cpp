@@ -86,11 +86,67 @@ void WrappedYawAndHitches() {
     Require(admission.Observe(sample,0.60).Status==
         TrackLimitsMotionStatus::Invalid,"hitches must not accumulate exposure");
 }
+void YawJumpAndDuplicateClockFailClosed() {
+    TrackLimitsMotionAdmission admission;
+    auto sample=Sample();
+    Require(admission.Observe(sample,0.05).Status==
+        TrackLimitsMotionStatus::Baseline,"starting observation");
+    sample.Position.X+=50;
+    sample.HeadingDegrees=140;
+    Require(admission.Observe(sample,0.10).Status==
+        TrackLimitsMotionStatus::Discontinuous,
+        "large source yaw cannot masquerade as continuous driving");
+    sample.Position.X+=50;
+    sample.HeadingDegrees=141;
+    Require(admission.Observe(sample,0.15).Accepted(),
+        "after yaw reset, new sampled physical interval can be reviewed");
+    sample.Position.X+=50;
+    Require(admission.Observe(sample,0.15).Status==
+        TrackLimitsMotionStatus::Discontinuous,
+        "identical repeated clock cannot accrue exposure again");
+    sample.Position.X+=50;
+    Require(admission.Observe(sample,0.20).Accepted(),
+        "source recovery never joins the discontinuous pair");
+}
+void SensorBoundsAndRoadFootprintPolicy() {
+    const auto ground=Sample().Ground;
+    Require(HasTrackLimitsGroundEvidence(ground),
+        "four grounded probes qualify as supported source evidence");
+    Require(HasTrackLimitsGroundEvidence(
+        {ChassisContactStatus::Partial,3,75,true}),
+        "three qualified ground probes retain reduced supported contact");
+    for(const ChassisContactReadout g:{
+        {ChassisContactStatus::Airborne,0,0,true},
+        {ChassisContactStatus::Partial,2,45,true},
+        {ChassisContactStatus::Full,4,75,true},
+        {ChassisContactStatus::Full,4,100,false}
+    }) {
+        Require(!HasTrackLimitsGroundEvidence(g),
+            "unsupported, contradictory, or stale contact never qualifies");
+    }
+    for(int field=0;field<6;++field) {
+        TrackLimitsMotionAdmission observer;
+        auto sample=Sample();
+        switch(field) {
+        case 0:sample.DeltaSeconds=0;break;
+        case 1:sample.DeltaSeconds=0.11;break;
+        case 2:sample.PlanarSpeedKmH=-1;break;
+        case 3:sample.PlanarSpeedKmH=361;break;
+        case 4:sample.VerticalSpeedCmPerSecond=251;break;
+        default:sample.Position.X=std::numeric_limits<double>::infinity();break;
+        }
+        Require(observer.Observe(sample,0.1).Status==
+            TrackLimitsMotionStatus::Invalid,
+            "source interval, unsupported speed or corrupt coordinate rejected");
+    }
+}
 }
 int main() {
     ConsecutiveTrueSourceMotion();
     ClockAndPositionDiscontinuities();
     ContactAndMalformedSamples();
     WrappedYawAndHitches();
+    YawJumpAndDuplicateClockFailClosed();
+    SensorBoundsAndRoadFootprintPolicy();
     std::cout<<"Source-only track motion continuity tests passed\n";
 }

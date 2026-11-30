@@ -94,11 +94,68 @@ void PropertyCheckBoundedContact() {
             "reported interval always intersects physical source slab");
     }
 }
+void BoundaryTimestampsAndForwardSlabs() {
+    auto entering=Crossing();
+    entering.LateralGapCm=375.0;
+    const auto edge=EvaluateRivalNearMerge(entering);
+    Require(edge.Valid && edge.Brake,"edge contact at horizon is conservative");
+    Require(std::abs(edge.FirstOverlapSeconds-0.4)<1e-10 &&
+        edge.LastOverlapSeconds>=edge.FirstOverlapSeconds,
+        "contact begins exactly at the finite source horizon");
+    entering.LateralGapCm=375.1;
+    Require(!EvaluateRivalNearMerge(entering).Brake,
+        "beyond the horizon is no longer a predicted collision");
+    entering=Crossing();
+    entering.ForwardGapCm=300;
+    entering.RelativeForwardCmPerSecond=-1000;
+    const auto longitudinal=EvaluateRivalNearMerge(entering);
+    Require(longitudinal.Valid && longitudinal.Brake,
+        "a forward gap closing before lateral overlap can threaten the lane");
+    entering.RelativeForwardCmPerSecond=1000;
+    Require(!EvaluateRivalNearMerge(entering).Brake,
+        "diverging longitudinal gap cannot create a false merge");
+    entering=Crossing();
+    entering.LateralGapCm=225;
+    const auto corridor=EvaluateRivalNearMerge(entering);
+    Require(corridor.Brake &&
+        corridor.FirstOverlapSeconds>=0.099999,
+        "existing lane threshold is exclusive; adjacent inward crossing retained");
+    entering.LateralGapCm=224.999;
+    Require(!EvaluateRivalNearMerge(entering).Brake,
+        "existing following authority must retain its own lane");
+}
+void ScrambledSourceCannotInventAWindow() {
+    std::mt19937 generator(192133);
+    std::uniform_real_distribution<double> coord(-5000,5000);
+    std::uniform_real_distribution<double> change(-30000,30000);
+    for(int n=0;n<18000;++n) {
+        const Sample s{coord(generator),coord(generator),
+            change(generator),change(generator),std::abs(change(generator))};
+        const auto result=EvaluateRivalNearMerge(s);
+        Require(result.Valid || !result.Brake,
+            "invalid high source speed cannot authorize contact");
+        if(!result.Valid || !result.Brake)continue;
+        Require(result.LastOverlapSeconds>=result.FirstOverlapSeconds &&
+            std::isfinite(result.LastOverlapSeconds) &&
+            std::isfinite(result.FirstOverlapSeconds),
+            "all accepted intersections have finite monotone timestamps");
+        const auto mirrored=Sample{s.ForwardGapCm,-s.LateralGapCm,
+            s.RelativeForwardCmPerSecond,-s.RelativeLateralCmPerSecond,
+            s.RivalForwardCmPerSecond};
+        const auto opposite=EvaluateRivalNearMerge(mirrored);
+        Require(opposite.Valid && opposite.Brake &&
+            std::abs(opposite.FirstOverlapSeconds-result.FirstOverlapSeconds)<1e-9 &&
+            std::abs(opposite.LastOverlapSeconds-result.LastOverlapSeconds)<1e-9,
+            "lateral sign symmetry cannot alter an observed collision window");
+    }
+}
 }
 int main() {
     ValidCrossingAndSymmetry();
     NoInventedHazards();
     RejectMalformedObservations();
     PropertyCheckBoundedContact();
+    BoundaryTimestampsAndForwardSlabs();
+    ScrambledSourceCannotInventAWindow();
     std::cout<<"RivalNearMerge bounded source-only collision courtesy checks passed\n";
 }

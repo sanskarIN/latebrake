@@ -88,11 +88,51 @@ void OrderedClockAndStopValidation() {
         "strictly increasing official race clock");
     Require(!second.Review(1).Valid,"identical clock cannot be claimed as second stop");
 }
+void FullCapacityAndLastStopGuard() {
+    PitServiceJournal journal;
+    for(int stop=1;stop<=PitServiceJournal::StopLimit;++stop) {
+        const double clock=static_cast<double>(stop)*0.25;
+        Require(journal.RecordCompleted(stop,1,clock,Before(),After()),
+            "all bounded receipts remain ordered before maximum capacity");
+    }
+    const auto full=journal.Review(PitServiceJournal::StopLimit);
+    Require(full.Valid && full.Count==PitServiceJournal::StopLimit &&
+        journal.RetainedCount()==PitServiceJournal::Capacity,
+        "streaming summary retains provenance while only eight receipts remain");
+    Require(journal.GetRecent(0).Stop==PitServiceJournal::StopLimit,
+        "last physical service identity retained");
+    Require(journal.GetRecent(PitServiceJournal::Capacity-1).Stop==
+        PitServiceJournal::StopLimit-PitServiceJournal::Capacity+1,
+        "bounded ring stores exact recent source identities");
+    Require(!journal.RecordCompleted(PitServiceJournal::StopLimit+1,1,10000,
+        Before(),After()),"receipt cap is not permission for unlimited service");
+    Require(!journal.Review(PitServiceJournal::StopLimit).Valid &&
+        journal.RetainedCount()==0,
+        "overflow revokes complete review rather than retaining stale success");
+    journal.Reset();
+    Require(journal.RecordCompleted(1,1,1,Before(),After()) &&
+        journal.Review(1).Valid,"reset opens only a new bounded attempt");
+}
+void ContradictoryActualClockOrCountsNeverValidate() {
+    PitServiceJournal journal;
+    Require(journal.RecordCompleted(1,1,2,Before(),After()),"one source receipt");
+    for(int count:{-1,0,2,1000})
+        Require(!journal.Review(count).Valid,
+            "current authoritative service count must exactly match ledger");
+    auto invalid=After();
+    invalid.Damage=std::numeric_limits<double>::infinity();
+    Require(!journal.RecordCompleted(2,1,3,Before(),invalid),
+        "infinite repair fraction is rejected");
+    Require(journal.GetRecent(0).Stop==0 && !journal.Review(1).Valid,
+        "an attempted forged receipt poisons full claim until reset");
+}
 }
 int main(){
     ValidReceiptsAndActualCount();
     BoundedRingRetainsNewestEight();
     FailClosedOnTampering();
     OrderedClockAndStopValidation();
+    FullCapacityAndLastStopGuard();
+    ContradictoryActualClockOrCountsNeverValidate();
     std::cout<<"Offline pit source receipt and integrity checks passed\n";
 }
