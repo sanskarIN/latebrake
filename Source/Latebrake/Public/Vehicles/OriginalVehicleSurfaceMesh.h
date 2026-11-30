@@ -1,5 +1,6 @@
 #pragma once
 #include "Vehicles/VehicleVisualRecipe.h"
+#include "Vehicles/OriginalVehicleRimRecipe.h"
 #include "Vehicles/VehicleBodyKitRecipe.h"
 #include "Garage/GarageAppearance.h"
 #include <algorithm>
@@ -12,15 +13,8 @@
 
 namespace latebrake::vehiclemesh
 {
-inline constexpr double OriginalVehiclePi=3.14159265358979323846;
+// The shared rim recipe is also consumed by source-only UI schematics.
 inline constexpr int OriginalVehicleWheelSides=24;
-inline constexpr int OriginalVehicleRimStyleCount=3;
-static_assert(OriginalVehicleRimStyleCount==latebrake::GarageWheelOptions,
-    "Original car rim meshes must match saved GarageLook wheel options");
-constexpr int OriginalVehicleSpokesForStyle(int style) noexcept
-{
-    return style==0 ? 7 : style==1 ? 5 : style==2 ? 12 : 0;
-}
 inline constexpr std::size_t OriginalVehicleMaxVertices=12000;
 inline constexpr std::size_t OriginalVehicleMaxTriangles=8000;
 enum class OriginalVehicleMaterial : std::uint8_t
