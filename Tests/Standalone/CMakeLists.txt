@@ -2813,3 +2813,14 @@ add_latebrake_portable_research_test(RaceResultsOverview)
 add_latebrake_portable_research_test(SectorMotionResultsPanel)
 target_sources(latebrake_research_RaceResultsOverview PRIVATE
     ../../Source/Latebrake/Private/Racing/RaceProgress.cpp)
+
+# Non-shipping, source-only log analyzers. The fixtures are synthetic,
+# and their acceptance never counts as a native UE5.8/Win64 playtest.
+if(Python3_Interpreter_FOUND)
+    add_test(NAME OfflineFleetAuditParser COMMAND
+        "${Python3_EXECUTABLE}" -m unittest discover
+        -s "${CMAKE_CURRENT_SOURCE_DIR}/../Editor" -p "FleetAuditLogTests.py")
+    add_test(NAME OfflineSectorMotionAuditParser COMMAND
+        "${Python3_EXECUTABLE}" -m unittest discover
+        -s "${CMAKE_CURRENT_SOURCE_DIR}/../Editor" -p "SectorMotionAuditTests.py")
+endif()
