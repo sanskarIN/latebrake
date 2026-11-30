@@ -1,4 +1,5 @@
 #include "PhysicalRaceTelemetryTestFixtures.h"
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -30,6 +31,27 @@ static void VectorAndAngleMath()
     Require(std::abs(LerpAngle(Pi - 0.1, -Pi + 0.1, 0.5) - Pi) < 1.0e-6 ||
             std::abs(LerpAngle(Pi - 0.1, -Pi + 0.1, 0.5) + Pi) < 1.0e-6,
             "angle interpolation chooses shortest seam path");
+    Require(NormalizeAngle(3.0 * Pi) == Pi &&
+            NormalizeAngle(-3.0 * Pi) == -Pi,
+            "constant-time wrapping preserves signed pi boundary");
+    Require(NormalizeAngle(std::numeric_limits<double>::infinity()) == 0.0 &&
+            NormalizeAngle(std::numeric_limits<double>::quiet_NaN()) == 0.0,
+            "invalid heading still collapses to neutral before review");
+    const std::array<double, 8> extremeAngles{
+        1.0e17, -1.0e17, 1.0e100, -1.0e100,
+        std::numeric_limits<double>::max(),
+        -std::numeric_limits<double>::max(),
+        2048.0 * Pi, -2048.0 * Pi};
+    for (double angle : extremeAngles)
+    {
+        const double reduced = NormalizeAngle(angle);
+        Require(Finite(reduced) && reduced >= -Pi && reduced <= Pi,
+                "very large finite headings normalize in bounded time");
+        Require(NormalizeAngle(reduced) == reduced,
+                "normalized heading is idempotent");
+    }
+    Require(std::abs(NormalizeAngle(13.0 * Pi) - Pi) < 1.0e-9,
+            "finite multi-turn wrap preserves equivalent heading");
 }
 
 static void SettingsValidation()
