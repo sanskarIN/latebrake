@@ -168,3 +168,21 @@ test('no consumer analysis mutates frozen canonical replay frames',()=>{
   assert.equal(JSON.stringify(t.frames.map(f=>f.cars[0].position)),baseline);
   assert.ok(Object.isFrozen(t.frames[0].cars[0].position));
 });
+
+test('permissive settings never allow derivatives across a missing source frame',()=>{
+  const original=makeFrames(7);
+  const changed=original.map((f,i)=>({
+    ...f,sourceFrame:f.sourceFrame+BigInt(i>=3?1:0)
+  }));
+  const timeline=new ReplayTimeline(parseArchive(encodeFixture(changed)));
+  const report=analyzeKinematics(timeline,{
+    ...DEFAULT_KINEMATIC_SETTINGS,maximumSourceStep:8
+  });
+  assert.equal(report.gaps,1);
+  assert.equal(report.derivativeEligibleIntervals,5);
+  for(const item of report.intervals.filter(i=>i.lastIndex===3)) {
+    assert.equal(item.eligibleForDerivatives,false);
+    assert.equal(item.velocityAccelerationMps2,null);
+    assert.equal(item.positionVelocityResidualMeters,null);
+  }
+});
