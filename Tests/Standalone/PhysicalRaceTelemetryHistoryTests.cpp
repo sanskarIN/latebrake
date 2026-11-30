@@ -279,7 +279,8 @@ static void HeapBackedHistoryCopiesMovesAndResets()
     Require(moved.Configure({}) &&
             moved.Append(MakeFrame()) == HistoryFault::None,
             "move-assigned source can reconfigure and accept a new frame");
-    assigned = std::move(assigned);
+    auto* const sameHistory = &assigned;
+    assigned = std::move(*sameHistory);
     Require(assigned.Size() == 13,
             "self-move assignment preserves existing frame history");
 
