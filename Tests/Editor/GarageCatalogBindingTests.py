@@ -30,7 +30,7 @@ class GarageCatalogBindingTests(unittest.TestCase):
             "case latebrake::MenuPage::Garage:", 1
         )[1].split("case latebrake::MenuPage::Results:", 1)[0]
         for marker in (
-            "BuildGarageCatalogView(Mode->GetGarageSnapshot())",
+            "GarageCatalogue.Read(Mode->GetGarageSnapshot())",
             "Catalog.Cars", "Entry.VehicleId", "Entry.Name",
             "GarageCatalogOwnership::Equipped",
             "GarageCatalogOwnership::Owned",
