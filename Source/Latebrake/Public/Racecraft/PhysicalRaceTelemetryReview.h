@@ -99,15 +99,19 @@ inline double NormalizeAngle(double radians) noexcept
     {
         return 0.0;
     }
-    while (radians > Pi)
+    // Repeated subtraction can fail to change very large finite doubles:
+    // their ULP exceeds a full turn, creating an unbounded loop.
+    const double wrapped = std::remainder(radians, 2.0 * Pi);
+    // Preserve historical signed seam behavior for odd pi multiples.
+    if (wrapped == -Pi && radians > 0.0)
     {
-        radians -= 2.0 * Pi;
+        return Pi;
     }
-    while (radians < -Pi)
+    if (wrapped == Pi && radians < 0.0)
     {
-        radians += 2.0 * Pi;
+        return -Pi;
     }
-    return radians;
+    return wrapped;
 }
 
 inline double AngleDelta(double from, double to) noexcept
