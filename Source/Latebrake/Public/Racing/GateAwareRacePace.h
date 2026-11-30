@@ -65,7 +65,10 @@ inline bool ValidPrefix(const MeasuredLapTrace& prefix, int nextGate,
     if (prefix.Complete || !prefix.AllGatesActivelyTimed ||
         prefix.LapNumber != lapNumber || prefix.GateCount != nextGate ||
         gates < 1 || gates > MeasuredLapMaxGates ||
-        nextGate < 0 || nextGate >= gates)
+        // A fresh lap without even one newly accepted checkpoint has
+        // no physical source prefix. Do not invent an ETA merely because
+        // the preceding lap established a reference.
+        nextGate <= 0 || nextGate >= gates)
         return false;
     MeasuredLapGate previous{};
     for (int gate=0; gate<nextGate; ++gate)
