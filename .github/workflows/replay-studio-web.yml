@@ -31,6 +31,8 @@ jobs:
         run: npm run check
       - name: Compile browser and CLI
         run: npm run build
+      - name: Exercise cross-platform output boundary regression
+        run: node --test scripts/path-boundary.test.mjs
       - name: Validate standalone offline browser distribution
         run: node scripts/verify-dist.mjs
       - name: Audit offline UI wiring and local-only privacy policy

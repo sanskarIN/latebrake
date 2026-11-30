@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /** Validate distributable browser files and internal dependency integrity after TypeScript build. */
 import {readFile,stat,readdir,realpath} from 'node:fs/promises';
-import {join,dirname,resolve,relative} from 'node:path';
+import {join,dirname,resolve} from 'node:path';
+import {inside} from './path-boundary.mjs';
 import assert from 'node:assert/strict';
 const root=resolve('dist');
 const entry=join(root,'index.html');
@@ -9,10 +10,6 @@ const html=await readFile(entry,'utf8');
 const css=await readFile(join(root,'styles.css'),'utf8');
 let inspected=0,bytes=0;
 const traversed=new Set();
-function inside(directory,file){
-  const path=relative(directory,file);
-  return path&&!path.startsWith('..')&&!path.startsWith('/')&&!path.includes('\\');
-}
 async function scan(file){
   const actual=await realpath(file);
   assert.ok(inside(root,actual),`Outside dist: ${file}`);

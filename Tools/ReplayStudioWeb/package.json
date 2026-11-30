@@ -9,7 +9,7 @@
     "build": "tsc && node scripts/stage.mjs",
     "test": "npm run build && node --test dist/tests/*.test.js",
     "start": "npm run build && python3 -m http.server 8765 --directory dist",
-    "verify": "npm run check && npm run test && node scripts/verify-dist.mjs && node scripts/check-ui-contract.mjs && node scripts/cli-integration.mjs"
+    "verify": "npm run check && npm run test && node --test scripts/path-boundary.test.mjs && node scripts/verify-dist.mjs && node scripts/check-ui-contract.mjs && node scripts/cli-integration.mjs"
   },
   "devDependencies": {
     "typescript": "^5.8.3"
