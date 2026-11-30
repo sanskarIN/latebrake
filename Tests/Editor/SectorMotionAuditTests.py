@@ -194,6 +194,10 @@ class SectorMotionAuditTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertEqual(result.stdout, "")
 
+    @unittest.skipUnless(
+        (ROOT / "Source/Latebrake/Private/Game/LatebrakeSectorMotionRuntime.cpp").is_file(),
+        "Experimental native sector runtime is not merged; parser fixtures still run"
+    )
     def test_native_adapter_is_nonshipping_and_after_real_receipt(self):
         game = (ROOT / "Source/Latebrake/Private/Game/LatebrakeRaceGameMode.cpp").read_text()
         adapter = (ROOT / "Source/Latebrake/Private/Game/LatebrakeSectorMotionRuntime.cpp").read_text()

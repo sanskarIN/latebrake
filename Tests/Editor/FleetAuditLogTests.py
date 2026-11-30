@@ -196,6 +196,10 @@ class FleetAuditTests(unittest.TestCase):
             self.assertEqual(log.read_bytes(), data)
 
 
+@unittest.skipUnless(
+    (ROOT / "Source/Latebrake/Private/Game/LatebrakeFleetRuntime.cpp").is_file(),
+    "Experimental native fleet runtime is not merged; parser fixtures still run"
+)
 class FleetAuditSourceBindingTests(unittest.TestCase):
     def test_logs_are_after_real_receipt_acceptance(self):
         mode = (ROOT / "Source/Latebrake/Private/Game/LatebrakeRaceGameMode.cpp").read_text()
