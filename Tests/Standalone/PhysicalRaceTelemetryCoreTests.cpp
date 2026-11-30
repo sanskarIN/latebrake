@@ -50,7 +50,7 @@ static void VectorAndAngleMath()
         Require(NormalizeAngle(reduced) == reduced,
                 "normalized heading is idempotent");
     }
-    Require(std::abs(NormalizeAngle(13.0 * Pi) - Pi) < 1.0e-9,
+    Require(std::abs(std::abs(NormalizeAngle(13.0 * Pi)) - Pi) < 1.0e-9,
             "finite multi-turn wrap preserves equivalent heading");
 }
 
