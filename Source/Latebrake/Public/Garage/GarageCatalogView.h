@@ -4,6 +4,8 @@
 #include "Garage/GaragePurchasePlanner.h"
 
 #include <array>
+#include <cstdint>
+#include <limits>
 
 namespace latebrake
 {
@@ -48,6 +50,19 @@ struct GarageCatalogView final
     int EngineLevel = 0;
     int GripLevel = 0;
 };
+
+// Resolve only a coherent, fully planned row. Do not substitute the equipped
+// vehicle for a missing showroom target: doing so would mislabel the preview.
+inline const GarageCatalogEntry* FindGarageCatalogEntry(
+    const GarageCatalogView& catalog, int vehicleId) noexcept
+{
+    if (!GarageState::IsVehicle(vehicleId)) return nullptr;
+    const auto& entry = catalog.Cars[static_cast<std::size_t>(vehicleId)];
+    if (entry.VehicleId != vehicleId || !entry.RouteValid ||
+        !entry.Name || entry.Name[0] == '\0')
+        return nullptr;
+    return &entry;
+}
 
 inline GarageCatalogView BuildGarageCatalogView(GarageSnapshot persisted) noexcept
 {
@@ -102,4 +117,37 @@ inline GarageCatalogView BuildGarageCatalogView(GarageSnapshot persisted) noexce
     }
     return view;
 }
+
+// Single shared HUD cache for the comparison, vehicle cards and textual
+// catalogue. It never stores a purchase authorization or appearance state.
+class GarageCatalogCache final
+{
+public:
+    const GarageCatalogView& Read(GarageSnapshot saved) noexcept
+    {
+        GarageState garage;
+        garage.Load(saved);
+        const auto current=garage.Snapshot();
+        if(!Initialized || current.Credits!=Key.Credits ||
+            current.OwnedVehicleMask!=Key.OwnedVehicleMask ||
+            current.SelectedVehicle!=Key.SelectedVehicle ||
+            current.EngineLevel!=Key.EngineLevel || current.GripLevel!=Key.GripLevel)
+        {
+            Key=current;
+            Cached=BuildGarageCatalogView(current);
+            Initialized=true;
+            if(Rebuilds!=std::numeric_limits<std::uint64_t>::max())++Rebuilds;
+        }
+        return Cached;
+    }
+
+    std::uint64_t RebuildCount() const noexcept {return Rebuilds;}
+    void Reset() noexcept {Initialized=false;Key={};Cached={};Rebuilds=0;}
+
+private:
+    bool Initialized=false;
+    GarageSnapshot Key{};
+    GarageCatalogView Cached{};
+    std::uint64_t Rebuilds=0;
+};
 } // namespace latebrake
