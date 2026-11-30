@@ -69,10 +69,60 @@ void RefuseInventedAttribution() {
     Require(!session.Review(race,0).Valid,
         "foreign or unaccounted charge cannot appear as track fee");
 }
+void ClockGapsRequireFreshContinuity() {
+    RaceProgress race(4,3);
+    TrackLimitsSession session;
+    auto sample=ValidSample();
+    race.Advance(0.05);
+    Require(session.Observe(race,sample,true,true)==TrackLimitsEvent::Suspended,
+        "first active source frame is only baseline");
+    race.Advance(0.05);
+    sample.Position.X+=50;
+    Require(session.Observe(race,sample,true,true)==TrackLimitsEvent::None,
+        "verified on-road motion is advisory only");
+    race.Advance(0.05);
+    sample.Position.X+=50;
+    Require(session.Observe(race,sample,false,true)==TrackLimitsEvent::Suspended,
+        "absent active-clock receipt breaks continuous movement review");
+    race.Advance(0.05);
+    sample.Position.X+=50;
+    Require(session.Observe(race,sample,true,true)==TrackLimitsEvent::Suspended,
+        "first source sample after suspension re-arms baseline");
+    race.Advance(0.05);
+    sample.Position.X+=50;
+    Require(session.Observe(race,sample,true,true)==TrackLimitsEvent::None,
+        "only subsequent fresh interval is evaluated");
+    Require(race.GetTimePenaltyCount()==0 && race.GetTotalPenaltySeconds()==0,
+        "pause and gap never generate fake track-limit charges");
+    const auto review=session.Review(race,0);
+    Require(review.Valid && review.Penalties==0 &&
+        review.TrackLimitsSeconds==0,
+        "source review cannot rewrite the authoritative clock");
+}
+void InvalidGroundEvidenceCannotCreateExposure() {
+    RaceProgress race(4,3);
+    TrackLimitsSession session;
+    auto sample=ValidSample();
+    race.Advance(0.05);
+    (void)session.Observe(race,sample,true,true);
+    race.Advance(0.05);
+    sample.Position.X+=50;
+    (void)session.Observe(race,sample,true,true);
+    sample.Ground={ChassisContactStatus::Airborne,0,0,true};
+    race.Advance(0.05);
+    sample.Position.X+=50;
+    Require(session.Observe(race,sample,true,true)==TrackLimitsEvent::Suspended,
+        "unsupported chassis never counts as a moving pavement violation");
+    Require(race.GetTimePenaltyCount()==0 &&
+        session.Review(race,0).Penalties==0,
+        "airborne condition cannot fabricate time penalties");
+}
 }
 int main() {
     NoFabricatedTimeOrPenalties();
     SuspendRetainsRaceAuthority();
     RefuseInventedAttribution();
+    ClockGapsRequireFreshContinuity();
+    InvalidGroundEvidenceCannotCreateExposure();
     std::cout<<"Source-only track limit session integrity tests passed\n";
 }

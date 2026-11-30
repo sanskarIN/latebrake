@@ -91,11 +91,44 @@ void FinishedAndCorruptTimeFailClosed() {
     Require(ProjectGateAwareRacePace(running).Status==
         GatePaceStatus::Unavailable,"invalid clock never creates pace");
 }
+void FastReferenceChangesOnlyAfterCompletedLap() {
+    auto race=ReferenceRace();
+    CompleteLap(race,1.0);
+    Require(race.GetCompletedLaps()==2 && !race.IsFinished(),
+        "only accepted full physical laps update the pace reference");
+    race.Advance(0.5);
+    Require(race.PassCheckpoint(0),"third-lap first real gate");
+    race.Advance(0.1);
+    const auto projection=ProjectGateAwareRacePace(race);
+    Require(projection.Status==GatePaceStatus::Estimated &&
+        projection.ReferenceLapNumber==2 &&
+        projection.ReferenceLapSeconds==4.0 &&
+        projection.CurrentLapNumber==3 &&
+        projection.LapsRemaining==1 &&
+        projection.RemainingLaterLapsSeconds==0.0,
+        "the current best physical fee-free lap, not a synthetic sector ideal");
+    CompleteLap(race,1.0);
+    Require(race.IsFinished() &&
+        ProjectGateAwareRacePace(race).Status==GatePaceStatus::Unavailable,
+        "finished event must not keep stale projected finish estimates");
+}
+void ZeroTimeAndIncompleteGateEvidence() {
+    auto race=ReferenceRace();
+    Require(race.PassCheckpoint(0),"zero-duration contact still passes real gate");
+    Require(ProjectGateAwareRacePace(race).Status==GatePaceStatus::Unavailable,
+        "zero-duration checkpoint cannot fabricate active sector evidence");
+    race.Advance(1.0);
+    Require(race.PassCheckpoint(1),"subsequent genuine gate");
+    Require(ProjectGateAwareRacePace(race).Status==GatePaceStatus::Unavailable,
+        "later good source cannot repair earlier missing gate provenance");
+}
 }
 int main() {
     ReferenceRequired();
     ReferenceElapsedSource();
     FeeProvenanceAndOverdue();
     FinishedAndCorruptTimeFailClosed();
+    FastReferenceChangesOnlyAfterCompletedLap();
+    ZeroTimeAndIncompleteGateEvidence();
     std::cout<<"Source-only gate pace projection / fee guards passed\n";
 }
