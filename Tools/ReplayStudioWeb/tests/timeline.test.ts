@@ -125,3 +125,41 @@ test('speed label, slots and distances preserve bounded source semantics',()=>{
   assert.ok(validSlot(0));assert.ok(validSlot(5));assert.equal(validSlot(6),false);
   assert.equal(distance3(f.cars[0].position,f.cars[1].position),400);
 });
+
+test('external archive mutations cannot rewrite verified replay chronology',()=>{
+  const input=fixtureArchive(8);
+  const t=new ReplayTimeline(input);
+  const expected=t.frames[0].cars[0].position.x;
+  const originalChecksum=t.archive.checksum;
+  const source=input.frames[0].cars[0].position as {x:number};
+  source.x=123456;
+  assert.equal(t.frames[0].cars[0].position.x,expected);
+  assert.equal(t.archive.frames[0].cars[0].position.x,expected);
+  assert.equal(t.archive.checksum,originalChecksum);
+  assert.notEqual(t.archive,input);
+  assert.notEqual(t.frames,input.frames);
+  assert.equal(Object.isFrozen(t.archive),true);
+  assert.equal(Object.isFrozen(t.archive.header),true);
+  assert.equal(Object.isFrozen(t.frames),true);
+  assert.equal(Object.isFrozen(t.frames[0]),true);
+  assert.equal(Object.isFrozen(t.frames[0].cars),true);
+  assert.equal(Object.isFrozen(t.frames[0].cars[0].position),true);
+  assert.equal(Object.isFrozen(t.frames[0].cars[0].velocity),true);
+});
+test('exact source observations cannot mutate the sealed timeline',()=>{
+  const t=timeline(8);
+  const exact=t.observe(t.firstSeconds);
+  assert.ok(exact);
+  if(!exact)throw new Error('missing source observation');
+  const original=exact.cars[0].position.x;
+  assert.throws(()=>{
+    (exact.cars[0].position as {x:number}).x=99999;
+  },TypeError);
+  assert.equal(t.frames[0].cars[0].position.x,original);
+  assert.equal(t.at(0)?.cars[0].position.x,original);
+  const between=t.observe(t.firstSeconds+0.025);
+  assert.ok(between);
+  if(!between)throw new Error('missing interpolated sample');
+  (between.cars[0].position as {x:number}).x=99888;
+  assert.equal(t.frames[0].cars[0].position.x,original);
+});

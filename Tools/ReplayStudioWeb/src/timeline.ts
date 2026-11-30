@@ -3,8 +3,20 @@ import {MAX_DELTA,EPS,MAX_FRAMES,ArchiveError,clamp01,
   type Archive,type AnalysisRange,type CarRoster,type Frame,type Observation,
   type CarSample,type Slot,type TimeWindow,validSlot} from './domain.js';
 
+/**
+ * Seal a private value copy of each imported frame. TypeScript readonly alone
+ * is erased at runtime and must not be relied on for evidence integrity.
+ */
+function sealedFrame(frame:Frame):Frame {
+  const cars=Object.freeze(frame.cars.map(car=>Object.freeze({...car,
+    position:Object.freeze({...car.position}),
+    velocity:Object.freeze({...car.velocity})}))) as unknown as CarRoster;
+  return Object.freeze({...frame,cars});
+}
+
 /** A read-only chronology; no mutating reference to official gameplay exists. */
 export class ReplayTimeline {
+  readonly archive:Archive;
   readonly frames:readonly Frame[];
   readonly firstSeconds:number;
   readonly lastSeconds:number;
@@ -13,10 +25,14 @@ export class ReplayTimeline {
   readonly attempt:bigint;
   readonly revision:bigint;
   readonly identity:string;
-  constructor(readonly archive:Archive) {
-    const frames=archive.frames;
-    if(frames.length<2||frames.length>MAX_FRAMES)
+  constructor(archive:Archive) {
+    if(archive.frames.length<2||archive.frames.length>MAX_FRAMES)
       throw new ArchiveError('header','frame-count',12);
+    // Keep source evidence independent from the caller's mutable archive,
+    // including all nested six-car position and velocity vectors.
+    const frames=Object.freeze(archive.frames.map(sealedFrame));
+    this.archive=Object.freeze({...archive,
+      header:Object.freeze({...archive.header}),frames});
     this.frames=frames;
     this.firstSeconds=frames[0].activeSeconds;
     this.lastSeconds=frames[frames.length-1].activeSeconds;
