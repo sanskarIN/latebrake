@@ -1,4 +1,5 @@
 #include "Track/TrackLimitsMotionAdmission.h"
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -115,12 +116,13 @@ void SensorBoundsAndRoadFootprintPolicy() {
     Require(HasTrackLimitsGroundEvidence(
         {ChassisContactStatus::Partial,3,75,true}),
         "three qualified ground probes retain reduced supported contact");
-    for(const ChassisContactReadout g:{
+    const std::array<ChassisContactReadout,4> invalidGround{{
         {ChassisContactStatus::Airborne,0,0,true},
         {ChassisContactStatus::Partial,2,45,true},
         {ChassisContactStatus::Full,4,75,true},
         {ChassisContactStatus::Full,4,100,false}
-    }) {
+    }};
+    for(const auto& g:invalidGround) {
         Require(!HasTrackLimitsGroundEvidence(g),
             "unsupported, contradictory, or stale contact never qualifies");
     }
