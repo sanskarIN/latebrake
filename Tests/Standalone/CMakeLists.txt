@@ -2835,3 +2835,8 @@ target_sources(latebrake_research_GateAwareRacePace PRIVATE
     ../../Source/Latebrake/Private/Racing/RaceProgress.cpp)
 target_sources(latebrake_research_TrackLimitsSession PRIVATE
     ../../Source/Latebrake/Private/Racing/RaceProgress.cpp)
+
+# Source-only original asphalt and arcade contact audit; no fake tire load.
+add_latebrake_portable_research_test(ArcadeSkidRoadGeometry)
+add_latebrake_portable_research_test(ArcadeSkidProbeObservation)
+add_latebrake_portable_research_test(ArcadeSkidGeometryIntegration)
