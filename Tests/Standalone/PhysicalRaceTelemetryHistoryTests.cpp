@@ -1,6 +1,7 @@
 #include "PhysicalRaceTelemetryTestFixtures.h"
 #include <cmath>
 #include <iostream>
+#include <utility>
 
 using namespace latebrake::racecraft::telemetry;
 using namespace latebrake::racecraft::telemetry::test;
@@ -235,6 +236,42 @@ static void FleetStatistics()
             "fleet history reports minimum physical sensor confidence");
 }
 
+static_assert(sizeof(PhysicalRaceTelemetryHistory) < 1024,
+              "The telemetry history ring must remain off the Windows stack");
+
+static void HeapBackedHistoryCopiesMovesAndResets()
+{
+    auto original = BuildStableHistory(12);
+    const auto* originalLatest = original.NewestFirst(0);
+    Require(originalLatest != nullptr, "original history has a latest frame");
+
+    PhysicalRaceTelemetryHistory copied = original;
+    Require(copied.Size() == original.Size() &&
+            copied.NewestFirst(0) != originalLatest &&
+            copied.NewestFirst(0)->Source.Cars[0].Identity.Frame ==
+                originalLatest->Source.Cars[0].Identity.Frame,
+            "history copy owns independent frame storage");
+
+    auto next = copied.NewestFirst(0)->Source;
+    Advance(next);
+    Require(copied.Append(next) == HistoryFault::None,
+            "copied history accepts a new independent frame");
+    Require(original.Size() == 12 && copied.Size() == 13,
+            "modifying a copied history does not mutate the original");
+
+    PhysicalRaceTelemetryHistory moved = std::move(copied);
+    Require(moved.Size() == 13 && moved.NewestFirst(0) &&
+            moved.NewestFirst(0)->Source.Cars[0].Identity.Frame ==
+                next.Cars[0].Identity.Frame,
+            "moved history preserves its frame data");
+
+    moved.Reset();
+    Require(moved.Empty() && original.Size() == 12,
+            "reset clears only the moved history");
+    Require(moved.Append(MakeFrame()) == HistoryFault::None,
+            "reset history reuses heap-backed storage");
+}
+
 int main()
 {
     ConfigureAndReset();
@@ -245,5 +282,6 @@ int main()
     CarStatistics();
     PairStatistics();
     FleetStatistics();
+    HeapBackedHistoryCopiesMovesAndResets();
     std::cout << "PhysicalRaceTelemetryHistory OK\n";
 }
