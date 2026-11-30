@@ -49,7 +49,7 @@ class GarageLookShareCodeBindingTests(unittest.TestCase):
         self.assertIn("GarageLookShareCodeTests.cpp", self.build)
         self.assertIn("NAME GarageLookShareCode", self.build)
         for proof in ("EncodeGarageLookShareCode", "DecodeGarageLookShareCode",
-                      "ValidGarageLook", "GarageLookCodeStatus::InvalidChecksum",
+                      "MatchesGarageLookShareCode", "GarageLookCodeStatus::InvalidChecksum",
                       "GarageLookCodeStatus::Noncanonical"):
             self.assertIn(proof, self.tests)
 
