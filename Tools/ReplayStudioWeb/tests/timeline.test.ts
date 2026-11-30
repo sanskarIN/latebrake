@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {ReplayTimeline,absoluteTime,relativeTime,normalizeRange,chronologicalFrames,
   interpolateCar} from '../src/timeline.js';
 import {parseArchive} from '../src/binary.js';
-import {validFrame,validTransition,wrapAngle,interpolateHeading,
+import {ArchiveError,validFrame,validTransition,wrapAngle,interpolateHeading,
   speedKmh,secondsLabel,validSlot,distance3,type Frame} from '../src/domain.js';
 import {fixtureArchive,makeFrames,makeFrame,encodeFixture} from './fixtures.js';
 const timeline=(count=40)=>new ReplayTimeline(fixtureArchive(count));
