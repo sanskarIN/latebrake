@@ -62,9 +62,16 @@ function readFrame(input:BinaryCursor):Frame {
     cars:cars as unknown as CarRoster,allSixActorsObserved:true,sourceOnly:true};
 }
 export function parseArchive(buffer:Uint8Array|ArrayBuffer,options:ParseOptions={}):Archive {
-  const bytes=buffer instanceof Uint8Array?buffer:new Uint8Array(buffer);
-  if(bytes.length<HEADER_BYTES+4)throw new ArchiveError('size','too-small',bytes.length);
-  if(bytes.length>MAX_ARCHIVE_BYTES)throw new ArchiveError('size','too-large',bytes.length);
+  const inputBytes=buffer instanceof Uint8Array?buffer:new Uint8Array(buffer);
+  if(inputBytes.length<HEADER_BYTES+4)
+    throw new ArchiveError('size','too-small',inputBytes.length);
+  if(inputBytes.length>MAX_ARCHIVE_BYTES)
+    throw new ArchiveError('size','too-large',inputBytes.length);
+  // Validate and decode the same privately owned snapshot. Without this copy,
+  // an onProgress callback could mutate unread caller bytes after CRC succeeds
+  // and produce an archive whose frames do not match its verified checksum.
+  // The fixed size checks above happen before allocating this copy.
+  const bytes=new Uint8Array(inputBytes);
   for(let i=0;i<ARCHIVE_MAGIC.length;i++)
     if(bytes[i]!==ARCHIVE_MAGIC.charCodeAt(i))throw new ArchiveError('magic','bad-magic',i);
   const input=new BinaryCursor(bytes);
