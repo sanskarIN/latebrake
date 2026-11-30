@@ -1,5 +1,7 @@
 #include "ReplayStudioFixture.h"
 #include "ReplayStudio/ReplayStudioArchive.h"
+#include "ReplayStudio/ReplayStudioClips.h"
+#include "ReplayStudio/ReplayStudioProject.h"
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -18,6 +20,10 @@ void Check(bool ok, const char* expression, int line) {
 #define CHECK(x) Check(static_cast<bool>(x),#x,__LINE__)
 
 static_assert(sizeof(Timeline)<=128, "Replay ring must be allocated outside the stack");
+static_assert(sizeof(ClipEditor)<=16384,
+    "Clip undo/redo history must not live in every Session stack frame");
+static_assert(sizeof(ProjectHistory)<=65536,
+    "Project undo/redo history must use bounded heap storage");
 static_assert(std::is_nothrow_move_constructible_v<Timeline>);
 static_assert(std::is_nothrow_move_assignable_v<Timeline>);
 
