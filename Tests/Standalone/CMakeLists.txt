@@ -2611,3 +2611,15 @@ add_latebrake_preview_policy_test(PreviewViewportMath)
 
 # Six-car lifecycle, independent of native actor spawning.
 add_latebrake_portable_research_test(ExperimentalFleetAttempt)
+
+# Portable player control profiles, rebinding, calibration and accessibility.
+# Source-only policy and regression; no native device/UE qualification claim.
+add_latebrake_portable_research_test(AccessibilityAdversarial)
+add_latebrake_portable_research_test(AccessibilityAuditDiagnostics)
+add_latebrake_portable_research_test(AccessibilityAxisCalibration)
+add_latebrake_portable_research_test(AccessibilityBindingProfile)
+add_latebrake_portable_research_test(AccessibilityCaptureEditor)
+add_latebrake_portable_research_test(AccessibilityDeviceRuntime)
+add_latebrake_portable_research_test(AccessibilityPreferencesAssist)
+add_latebrake_portable_research_test(AccessibilityProfileCodec)
+add_latebrake_portable_research_test(AccessibilityRuntimeIntegration)
