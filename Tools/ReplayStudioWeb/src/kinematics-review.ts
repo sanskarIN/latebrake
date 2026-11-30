@@ -1,4 +1,4 @@
-import {CAR_COUNT,finite,clamp,type Frame,type Slot,type Vec3} from './domain.js';
+import {CAR_COUNT,finite,type Frame,type Slot,type Vec3} from './domain.js';
 import {ReplayTimeline} from './timeline.js';
 
 /**
