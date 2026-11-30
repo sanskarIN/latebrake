@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#09111f">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; worker-src 'none'">
+  <title>LateBrake Replay Studio — Offline Review</title>
+  <meta name="description" content="Offline six-car Replay Studio. Validate and review source-only LateBrake archives without uploading your files.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./src/main.js"></script>
+</head>
+<body data-theme="dark">
+  <a class="skip-link" href="#main">Skip to replay</a>
+  <header class="topbar" role="banner">
+    <div class="brand" aria-label="LateBrake Replay Studio">
+      <div class="brand-mark" aria-hidden="true">LB</div>
+      <div class="brand-copy">
+        <span class="brand-name">LateBrake <strong>Replay Studio</strong></span>
+        <span class="brand-caption">OFFLINE SOURCE REVIEW <span class="brand-version">V0.1</span></span>
+      </div>
+    </div>
+    <div class="header-status">
+      <span class="status-dot" aria-hidden="true"></span>
+      <span class="status-label">LOCAL ONLY</span>
+      <span class="header-separator" aria-hidden="true"></span>
+      <span id="fileStatus" class="file-status">No replay loaded</span>
+    </div>
+    <div class="header-actions">
+      <button id="themeToggle" class="icon-button" type="button" title="Toggle light and dark display" aria-label="Toggle light and dark display" aria-pressed="false">◐</button>
+      <button id="helpButton" class="button button-muted" type="button" aria-haspopup="dialog">Shortcuts</button>
+      <label class="button button-primary upload-button" for="primaryFile">Open replay <span aria-hidden="true">↗</span></label>
+      <input id="primaryFile" type="file" accept=".lbrs,application/octet-stream" class="visually-hidden">
+    </div>
+  </header>
+  <div class="privacy-banner" role="note">
+    <strong>Source only</strong> — imported recordings are untrusted review data, not authoritative gameplay.
+    No upload, no account, no network. Downloaded reports require explicit consent.
+  </div>
+  <main id="main" class="workspace" tabindex="-1">
+    <section id="welcome" class="welcome-panel" aria-labelledby="welcomeTitle">
+      <div class="welcome-left">
+        <p class="eyebrow">SIX-CAR TELEMETRY • OFFLINE</p>
+        <h1 id="welcomeTitle">See every second.<br>Review the evidence.</h1>
+        <p class="welcome-description">Explore the physical-source capture behind a race. Scrub six observed cars, compare driving inputs and annotate moments without affecting results.</p>
+        <div class="feature-list" aria-label="What you can review">
+          <span>Six-car paths</span><span>Speed & controls</span><span>15 traffic pairs</span>
+          <span>Quality checks</span><span>Private annotations</span>
+        </div>
+      </div>
+      <div id="dropzone" class="dropzone" role="group" aria-label="Import a local replay archive">
+        <div class="drop-icon" aria-hidden="true">⌑</div>
+        <h2>Open a Replay Studio archive</h2>
+        <p>Drop a <code>.lbrs</code> v2 file here, or choose one from your computer.</p>
+        <label class="button button-primary" for="dropzoneFile">Choose local file</label>
+        <input id="dropzoneFile" type="file" accept=".lbrs,application/octet-stream" class="visually-hidden">
+        <small>Maximum 300 KB • Kept in memory • Not transmitted</small>
+      </div>
+    </section>
+    <section id="review" class="review-shell hidden" aria-label="Replay review workspace">
+      <div class="review-heading">
+        <div>
+          <p class="eyebrow">REPLAY REVIEW</p>
+          <h1>Session overview</h1>
+          <p id="sessionSummary" class="secondary">No source loaded</p>
+        </div>
+        <div class="review-heading-actions">
+          <span id="qualityBadge" class="quality-badge" aria-live="polite">—</span>
+          <label class="button button-muted" for="secondaryFile">Compare second replay</label>
+          <input id="secondaryFile" type="file" accept=".lbrs,application/octet-stream" class="visually-hidden">
+          <button id="exportButton" class="button button-muted" type="button" aria-haspopup="dialog">Export review</button>
+        </div>
+      </div>
+      <div class="stats-strip" id="globalStats" aria-label="Recorded evidence statistics"></div>
+      <div class="content-layout">
+        <div class="primary-column">
+          <section class="panel map-panel" aria-labelledby="mapTitle">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow">01 / RACE GEOMETRY</p>
+                <h2 id="mapTitle">Six-car source map</h2>
+              </div>
+              <div class="panel-actions">
+                <label class="toggle"><input id="pathsToggle" type="checkbox" checked> Paths</label>
+                <label class="toggle"><input id="labelsToggle" type="checkbox" checked> Labels</label>
+                <label class="toggle"><input id="followToggle" type="checkbox"> Follow</label>
+                <label for="mapHeatmap" class="field-inline">Overlay</label>
+                <select id="mapHeatmap" class="select select-small" aria-label="Map heatmap overlay">
+                  <option value="none">None</option><option value="occupancy">Occupancy</option>
+                  <option value="speed">Speed</option><option value="brake">Brake</option>
+                  <option value="steering">Steering</option><option value="road-confidence">Road confidence</option>
+                </select>
+                <button id="fitMap" class="button button-small button-muted" type="button" title="Fit all recorded paths (0)">Fit map</button>
+              </div>
+            </div>
+            <div class="map-frame">
+              <canvas id="mapCanvas" class="map-canvas" role="img" tabindex="0" aria-label="Schematic six-car source path, arrow keys pan, plus and minus zoom, zero resets view"></canvas>
+              <div class="map-overlay-left" aria-hidden="true"><span>6/6 SOURCE SLOTS</span><span id="mapClock">00:00.00</span></div>
+              <div class="map-overlay-right" id="mapEvidence">SAMPLED / NOT RENDERED PHYSICS</div>
+            </div>
+            <div class="playback-bar" aria-label="Replay playback controls">
+              <button id="previousFrame" class="icon-button" type="button" aria-label="Previous recorded frame" title="Previous frame (left)">⏮</button>
+              <button id="playPause" class="button button-play" type="button" aria-label="Play" title="Play or pause (space)">▶ Play</button>
+              <button id="nextFrame" class="icon-button" type="button" aria-label="Next recorded frame" title="Next frame (right)">⏭</button>
+              <div class="scrubber-wrap">
+                <input id="scrubber" type="range" min="0" max="1000" value="0" step="1" aria-label="Timeline position">
+                <div class="timeline-labels"><time id="elapsedClock">00:00.00</time><span id="frameLabel">SOURCE FRAME —</span><time id="durationClock">00:00.00</time></div>
+              </div>
+              <label class="speed-label" for="speedSelect">Speed</label>
+              <select id="speedSelect" class="select select-small" aria-label="Playback speed">
+                <option value="0.25">0.25×</option><option value="0.5">0.5×</option>
+                <option value="1" selected>1×</option><option value="2">2×</option>
+                <option value="4">4×</option><option value="8">8×</option>
+              </select>
+              <label class="toggle loop-toggle"><input id="loopToggle" type="checkbox"> Loop</label>
+            </div>
+            <p class="panel-footnote">This is a sampled XY schematic, not the Unreal track or a collision simulation. Click near a path to seek. Scroll to zoom.</p>
+          </section>
+          <section class="panel chart-panel" aria-labelledby="chartTitle">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow">02 / TELEMETRY</p>
+                <h2 id="chartTitle">Observed inputs & pace</h2>
+              </div>
+              <div class="panel-actions">
+                <label class="field-inline" for="chartChannel">Signal</label>
+                <select id="chartChannel" class="select" aria-label="Telemetry signal">
+                  <option value="speed">Speed • km/h</option><option value="throttle">Throttle • %</option>
+                  <option value="brake">Brake • %</option><option value="steering">Steering • %</option>
+                  <option value="road">Road confidence • %</option>
+                  <option value="forward-velocity">Forward velocity</option>
+                  <option value="lateral-velocity">Lateral velocity</option>
+                  <option value="x">World X • m</option><option value="y">World Y • m</option>
+                  <option value="height">Height • m</option>
+                </select>
+              </div>
+            </div>
+            <div class="legend-row" id="chartLegend" aria-label="Visible telemetry cars"></div>
+            <canvas id="chartCanvas" class="chart-canvas" role="img" tabindex="0" aria-label="Interactive telemetry plot. Left and right seek by 0.1 seconds."></canvas>
+            <div class="chart-footnote"><span>Click to seek • Sampled inputs, not wheel-level telemetry</span><span id="chartHint">Six cars selected</span></div>
+          </section>
+          <section class="panel query-panel" aria-labelledby="queryTitle">
+            <div class="panel-header">
+              <div><p class="eyebrow">04 / SOURCE SEARCH</p><h2 id="queryTitle">Evidence workbench</h2></div>
+              <span class="small-pill">READ ONLY</span>
+            </div>
+            <form id="queryForm" class="query-form">
+              <div class="query-fields">
+                <label for="queryField">Measure
+                  <select id="queryField" class="select">
+                    <option value="speed-kmh">Sampled speed (km/h)</option>
+                    <option value="brake">Brake (0–1)</option>
+                    <option value="throttle">Throttle (0–1)</option>
+                    <option value="steering">Signed steering (−1 to 1)</option>
+                    <option value="abs-steering">Absolute steering</option>
+                    <option value="road-confidence">Road confidence</option>
+                    <option value="pair-distance-m">Distance between cars (m)</option>
+                    <option value="speed-change-kmh">Change in speed (km/h)</option>
+                    <option value="elapsed-seconds">Elapsed seconds</option>
+                    <option value="source-frame-gap">Missing source frames</option>
+                    <option value="sideways-speed-kmh">Sideways velocity (km/h)</option>
+                    <option value="forward-speed-kmh">Forward velocity (km/h)</option>
+                  </select>
+                </label>
+                <label for="queryOperator">Condition
+                  <select id="queryOperator" class="select"><option value="gte">≥ At least</option>
+                    <option value="gt">&gt; Greater</option><option value="lte">≤ At most</option>
+                    <option value="lt">&lt; Less</option><option value="eq">≈ Equal</option></select>
+                </label>
+                <label for="queryValue">Value
+                  <input id="queryValue" class="text-input" type="number" step="any" value="30" required>
+                </label>
+                <label for="queryCar">Car
+                  <select id="queryCar" class="select"><option value="0">Car 1</option>
+                    <option value="1">Car 2</option><option value="2">Car 3</option>
+                    <option value="3">Car 4</option><option value="4">Car 5</option>
+                    <option value="5">Car 6</option><option value="all">All cars</option></select>
+                </label>
+                <label for="queryPair">Pair with
+                  <select id="queryPair" class="select"><option value="0">Car 1</option>
+                    <option value="1" selected>Car 2</option><option value="2">Car 3</option>
+                    <option value="3">Car 4</option><option value="4">Car 5</option>
+                    <option value="5">Car 6</option></select>
+                </label>
+              </div>
+              <div class="query-buttons"><button class="button button-primary" type="submit">Search source frames</button>
+                <button id="queryEpisodes" class="button button-muted" type="button">Find contiguous episodes</button>
+                <button id="queryReset" class="button button-muted" type="button">Reset</button></div>
+            </form>
+            <div id="querySummary" class="query-summary" role="status" aria-live="polite">Choose a measure to search canonical source evidence.</div>
+            <div id="queryResults" class="query-results scroll-region" tabindex="0" aria-label="Source query results"></div>
+            <div class="query-footer"><button id="queryPrevious" class="button button-small button-muted" type="button" disabled>Previous</button>
+              <button id="queryNext" class="button button-small button-muted" type="button" disabled>Next page</button></div>
+            <p class="panel-footnote">Query matches are sampled physical-source conditions only. They do not establish track-limit infringements, collisions, finishing order or race penalties.</p>
+          </section>
+          <section class="panel insights-panel" aria-labelledby="insightsTitle">
+            <div class="panel-header">
+              <div><p class="eyebrow">03 / REVIEW BRIEF</p><h2 id="insightsTitle">Evidence-based observations</h2></div>
+              <span class="small-pill">ADVISORY ONLY</span>
+            </div>
+            <div id="insightList" class="insight-list"></div>
+            <p class="panel-footnote">Insights are derived from the imported samples. No official finish, classification or reward is calculated.</p>
+          </section>
+        </div>
+        <aside class="side-column" aria-label="Review detail panels">
+          <section class="panel audit-panel" aria-labelledby="auditTitle">
+            <div class="panel-header"><div><p class="eyebrow">SOURCE INTEGRITY</p><h2 id="auditTitle">Evidence audit</h2></div>
+              <span id="auditGrade" class="small-pill">—</span></div>
+            <div id="auditSummary" class="audit-summary">Open a replay to see source integrity.</div>
+            <div id="auditFindings" class="audit-findings scroll-region" tabindex="0" aria-label="Source quality audit findings"></div>
+          </section>
+          <section class="panel garage-panel" aria-labelledby="garageTitle">
+            <div class="panel-header">
+              <div><p class="eyebrow">LIVE SOURCE SLOTS</p><h2 id="garageTitle">Car roster</h2></div>
+              <span class="small-pill">1–6</span>
+            </div>
+            <div id="carRoster" class="car-roster" role="radiogroup" aria-label="Selected focus car"></div>
+            <div id="focusStats" class="focus-stats"></div>
+          </section>
+          <section class="panel event-panel" aria-labelledby="eventTitle">
+            <div class="panel-header">
+              <div><p class="eyebrow">SOURCE MARKERS</p><h2 id="eventTitle">Event timeline</h2></div>
+              <span id="eventCount" class="small-pill">0</span>
+            </div>
+            <div class="event-search"><label for="eventQuery" class="visually-hidden">Filter events</label>
+              <input id="eventQuery" class="text-input" type="search" placeholder="Search markers…" autocomplete="off">
+            </div>
+            <div class="event-toolbar"><label for="eventSlot" class="field-inline">Car</label>
+              <select id="eventSlot" class="select select-small"><option value="all">All cars</option>
+                <option value="0">Car 1</option><option value="1">Car 2</option>
+                <option value="2">Car 3</option><option value="3">Car 4</option>
+                <option value="4">Car 5</option><option value="5">Car 6</option></select>
+              <button id="nextEvent" class="button button-small button-muted" type="button">Next marker</button>
+            </div>
+            <div id="eventList" class="event-list scroll-region" tabindex="0" aria-label="Advisory replay events"></div>
+          </section>
+          <section class="panel note-panel" aria-labelledby="notesTitle">
+            <div class="panel-header"><div><p class="eyebrow">HUMAN REVIEW</p>
+              <h2 id="notesTitle">Local annotations</h2></div>
+              <span id="noteCount" class="small-pill">0</span></div>
+            <form id="noteForm" class="note-form">
+              <label for="noteText">Review note at current source time</label>
+              <textarea id="noteText" class="text-input" rows="3" maxlength="320" required placeholder="What should be checked in a real playtest?"></textarea>
+              <div class="form-row">
+                <label class="visually-hidden" for="noteKind">Note category</label>
+                <select id="noteKind" class="select"><option value="observation">Observation</option>
+                  <option value="question">Question</option><option value="action">Action</option>
+                  <option value="review">Review</option><option value="quality">Quality</option></select>
+                <label class="visually-hidden" for="noteSeverity">Importance</label>
+                <select id="noteSeverity" class="select"><option value="info">Info</option>
+                  <option value="watch">Watch</option><option value="important">Important</option></select>
+                <button class="button button-primary" type="submit">Add</button>
+              </div>
+            </form>
+            <div id="noteList" class="note-list scroll-region" aria-label="Local review notes"></div>
+          </section>
+          <section class="panel clip-panel" aria-labelledby="clipTitle">
+            <div class="panel-header"><div><p class="eyebrow">REVIEW SEGMENTS</p><h2 id="clipTitle">Clips</h2></div>
+              <span id="clipCount" class="small-pill">0</span></div>
+            <div class="clip-actions">
+              <button id="markClipStart" class="button button-small button-muted" type="button">Mark start [</button>
+              <button id="markClipEnd" class="button button-small button-muted" type="button">Mark end ]</button>
+            </div>
+            <div class="clip-actions">
+              <button id="playMontage" class="button button-small button-primary" type="button" disabled>▶ Play all clips</button>
+              <button id="stopMontage" class="button button-small button-muted" type="button">Stop montage</button>
+            </div>
+            <div id="clipDraft" class="inline-hint">Mark a range to create a review clip.</div>
+            <div id="clipList" class="clip-list scroll-region" aria-label="Local review clips"></div>
+          </section>
+          <section class="panel traffic-panel" aria-labelledby="trafficTitle">
+            <div class="panel-header"><div><p class="eyebrow">OBSERVED PAIRS</p><h2 id="trafficTitle">Traffic review</h2></div>
+              <span class="small-pill">15 PAIRS</span></div>
+            <p id="trafficSummary" class="inline-hint">Traffic statistics appear after import.</p>
+            <label class="traffic-selector" for="trafficPair">Select source pair
+              <select id="trafficPair" class="select"><option value="0">Car 1 / Car 2</option><option value="1">Car 1 / Car 3</option><option value="2">Car 1 / Car 4</option><option value="3">Car 1 / Car 5</option><option value="4">Car 1 / Car 6</option><option value="5">Car 2 / Car 3</option><option value="6">Car 2 / Car 4</option><option value="7">Car 2 / Car 5</option><option value="8">Car 2 / Car 6</option><option value="9">Car 3 / Car 4</option><option value="10">Car 3 / Car 5</option><option value="11">Car 3 / Car 6</option><option value="12">Car 4 / Car 5</option><option value="13">Car 4 / Car 6</option><option value="14">Car 5 / Car 6</option></select></label>
+            <div id="trafficRows" class="traffic-rows scroll-region"></div>
+            <p class="panel-footnote">Relative motion estimates only; not collision, fault or rank evidence.</p>
+          </section>
+          <section class="panel qa-panel" aria-labelledby="checkTitle">
+            <div class="panel-header"><div><p class="eyebrow">RELEASE SAFETY</p><h2 id="checkTitle">Review checklist</h2></div>
+              <span class="small-pill">NOT CERTIFIED</span></div>
+            <p id="checkSummary" class="inline-hint">No source loaded.</p>
+            <div class="qa-form">
+              <label for="checkItem">Manual review item</label><select id="checkItem" class="select"></select>
+              <p id="checkGuidance" class="secondary">Select a manual check.</p>
+              <label for="checkStatus">Human review status</label>
+              <select id="checkStatus" class="select"><option value="needs-attention">Needs attention</option>
+                <option value="observed">Observed by reviewer (not certified)</option>
+                <option value="not-applicable">Not applicable (explain)</option>
+                <option value="pending">Reset to pending</option></select>
+              <label for="checkNote">Explanation / external evidence reference</label>
+              <textarea id="checkNote" class="text-input" rows="3" maxlength="360" placeholder="Describe what was actually checked; source-only claims cannot certify hardware."></textarea>
+              <div class="qa-actions"><button id="markCheck" class="button button-small button-primary" type="button">Save local note</button>
+                <button id="downloadChecklist" class="button button-small button-muted" type="button">Download QA JSON</button></div>
+            </div>
+            <div id="checkPending" class="qa-pending scroll-region"></div>
+          </section>
+          <section class="panel practice-panel" aria-labelledby="practiceTitle">
+            <div class="panel-header"><div><p class="eyebrow">PRACTICE ADVICE</p>
+              <h2 id="practiceTitle">Recorded driving review</h2></div><span class="small-pill">NO REWARDS</span></div>
+            <p id="routeBrief" class="inline-hint">No inferred source route.</p>
+            <div id="practiceList" class="practice-list scroll-region"></div>
+            <p class="panel-footnote">These source-only suggestions cannot measure wheel grip, award goals or authorize official times.</p>
+          </section>
+          <section class="panel triage-panel" aria-labelledby="triageTitle">
+            <div class="panel-header"><div><p class="eyebrow">CROSS-SIGNAL SOURCE REVIEW</p>
+              <h2 id="triageTitle">Review triage</h2></div><span class="small-pill">ADVISORY ONLY</span></div>
+            <p id="triageSummary" class="inline-hint">Import a local recording for correlated observations.</p>
+            <div class="triage-filter">
+              <label for="triageLevel">Focus severity</label>
+              <select class="select" id="triageLevel">
+                <option value="all">All source observations</option>
+                <option value="review">Correlated review signals</option>
+                <option value="inspect">Individual observations</option>
+                <option value="context">Missing source evidence</option>
+              </select>
+            </div>
+            <div id="triageList" class="triage-list scroll-region" aria-live="polite"></div>
+            <p class="panel-footnote">These are sampled source patterns, not certified collisions, official penalties, verified tire behavior or race awards.</p>
+          </section>
+          <section class="panel coverage-panel" aria-labelledby="coverageTitle">
+            <div class="panel-header"><div><p class="eyebrow">HUMAN WORKLIST</p>
+              <h2 id="coverageTitle">Review coverage</h2></div><span class="small-pill">SOURCE ONLY</span></div>
+            <p id="coverageBrief" class="inline-hint">No source reviewed yet.</p>
+            <div id="coverageList" class="coverage-list scroll-region"></div>
+            <p class="panel-footnote">Coverage means locally marked intervals, not a validated build, installed game or official lap.</p>
+          </section>
+          <section class="panel shelf-panel" aria-labelledby="shelfTitle">
+            <div class="panel-header"><div><p class="eyebrow">RECENT IN-MEMORY ARCHIVES</p>
+              <h2 id="shelfTitle">Local session shelf</h2></div>
+              <button id="clearShelf" class="button button-small button-muted" type="button">Forget all</button></div>
+            <p id="shelfSummary" class="inline-hint">No recent local sources.</p>
+            <div id="shelfList" class="shelf-list scroll-region"></div>
+            <p class="panel-footnote">Maximum eight replay archives in memory. Switching source resets unsaved human review, and cannot affect the actual game.</p>
+          </section>
+          <section class="panel project-panel" aria-labelledby="projectTitle">
+            <div class="panel-header"><div><p class="eyebrow">PORTABLE OFFLINE REVIEW</p>
+              <h2 id="projectTitle">Save review work</h2></div><span class="small-pill">LOCAL ONLY</span></div>
+            <p class="inline-hint">Export or restore notes, clip ranges and human QA statements. This does not include raw replay frames, cloud storage or official results.</p>
+            <div class="qa-actions project-actions">
+              <button id="saveReviewProject" class="button button-small button-primary" type="button">Download review bundle</button>
+              <label class="button button-small button-muted" for="importReviewProject">Open review bundle</label>
+              <input id="importReviewProject" type="file" accept=".lbrreview,application/json" class="visually-hidden">
+            </div>
+          </section>
+          <section class="panel comparison-panel" aria-labelledby="comparisonTitle">
+            <div class="panel-header"><div><p class="eyebrow">OPTIONAL</p><h2 id="comparisonTitle">Session comparison</h2></div></div>
+            <div id="comparisonContent" class="comparison-content">
+              <p class="secondary">Choose a second local archive to compare sampled speeds and paths. Nothing is uploaded.</p>
+            </div>
+            <button id="clearComparison" type="button" class="button button-small button-muted hidden">Remove comparison</button>
+          </section>
+        </aside>
+      </div>
+      <footer class="workspace-footer">
+        <span>LateBrake Replay Studio · Browser review only · No network calls</span>
+        <span>Imported source ≠ authenticated racing result</span>
+      </footer>
+    </section>
+  </main>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+  <dialog id="exportDialog" class="modal" aria-labelledby="exportTitle">
+    <form id="exportForm" method="dialog">
+      <div class="modal-header"><div><p class="eyebrow">LOCAL OUTPUT</p><h2 id="exportTitle">Export review data</h2></div>
+        <button id="closeExport" class="icon-button" type="button" aria-label="Close export dialog">✕</button></div>
+      <p class="secondary">Exports are local downloads. No network transfer or gameplay import occurs. The default summary excludes raw actors, positions and precise timing.</p>
+      <fieldset class="field-set"><legend>Content</legend>
+        <label><input type="radio" name="exportKind" value="summary" checked> Sanitized session summary</label>
+        <label><input type="radio" name="exportKind" value="telemetry"> Per-frame telemetry JSON</label>
+        <label><input type="radio" name="exportKind" value="html"> Printable offline HTML report</label>
+        <label><input type="radio" name="exportKind" value="notes"> Annotation CSV</label>
+        <label><input type="radio" name="exportKind" value="clips"> Clip CSV</label>
+      </fieldset>
+      <fieldset class="field-set"><legend>Sensitive details (off by default)</legend>
+        <label><input id="exportTimes" type="checkbox"> Include precise source times</label>
+        <label><input id="exportCoordinates" type="checkbox"> Include world coordinates (telemetry only)</label>
+        <label><input id="exportActors" type="checkbox"> Include raw actor identifiers (telemetry only)</label>
+      </fieldset>
+      <label class="consent"><input id="exportConsent" type="checkbox" required> I understand this is an untrusted, offline review and explicitly request a local download.</label>
+      <div class="modal-actions"><button id="cancelExport" class="button button-muted" type="button">Cancel</button>
+        <button id="confirmExport" class="button button-primary" type="submit">Download locally</button></div>
+    </form>
+  </dialog>
+  <dialog id="helpDialog" class="modal help-modal" aria-labelledby="helpTitle">
+    <div class="modal-header"><h2 id="helpTitle">Keyboard shortcuts</h2><button id="closeHelp" class="icon-button" type="button" aria-label="Close shortcuts">✕</button></div>
+    <dl class="shortcut-list"><dt>Space</dt><dd>Play or pause</dd><dt>← / →</dt><dd>Previous / next recorded frame</dd>
+      <dt>Shift + ← / →</dt><dd>Skip 5 seconds</dd><dt>1–6</dt><dd>Focus car</dd>
+      <dt>E</dt><dd>Jump to next advisory event</dd><dt>[ / ]</dt><dd>Mark clip start / end</dd>
+      <dt>0 on map</dt><dd>Fit schematic paths</dd><dt>+ / − on map</dt><dd>Zoom map</dd>
+      <dt>Esc</dt><dd>Close dialog</dd></dl>
+    <p class="secondary">Text inputs, selects and dialogs do not intercept playback shortcuts.</p>
+  </dialog>
+</body>
+</html>

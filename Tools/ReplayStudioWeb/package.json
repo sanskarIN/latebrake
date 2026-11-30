@@ -1,0 +1,17 @@
+{
+  "name": "@latebrake/replay-studio-web",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Offline six-car source-only Replay Studio for browser QA",
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "build": "tsc && node scripts/stage.mjs",
+    "test": "npm run build && node --test dist/tests/*.test.js",
+    "start": "npm run build && python3 -m http.server 8765 --directory dist",
+    "verify": "npm run check && npm run test && node scripts/verify-dist.mjs && node scripts/check-ui-contract.mjs && node scripts/cli-integration.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3"
+  }
+}
