@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <vector>
 
 namespace latebrake::studio {
 
@@ -52,6 +53,7 @@ struct RibbonBin final {
     bool claimsRacePlacement=false;
 };
 struct RibbonReport final {
+    RibbonReport():intervals(RibbonMaximumBins){}
     bool valid=false;
     std::uint64_t attempt=0;
     std::uint64_t revision=0;
@@ -62,7 +64,7 @@ struct RibbonReport final {
     std::size_t omittedBins=0;
     std::size_t skippedIntervals=0;
     std::size_t qualifiedBins=0;
-    std::array<RibbonBin,RibbonMaximumBins> intervals{};
+    std::vector<RibbonBin> intervals;
     bool readOnly=true;
     bool givesTimePenalties=false;
     bool modifiesLiveRace=false;

@@ -229,9 +229,17 @@ inline ArchiveReceipt DecodeArchive(std::span<const std::uint8_t> bytes,
     }
     for(std::uint32_t i=0;i<count;++i) {
         Frame frame;
-        if(!reader.FrameData(frame) || !destination.Record(frame).accepted) {
+        if(!reader.FrameData(frame)) {
             destination.Reset();
             receipt.reason=Reject::IncompleteEvidence;
+            return receipt;
+        }
+        const auto admission=destination.Record(frame);
+        if(!admission.accepted) {
+            destination.Reset();
+            // Storage exhaustion is not malformed or fabricated evidence.
+            receipt.reason=admission.status==Reject::CapacityExceeded
+                ? Reject::CapacityExceeded : Reject::IncompleteEvidence;
             return receipt;
         }
     }

@@ -4,6 +4,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <new>
 #include <string_view>
 
 namespace latebrake::studio {
@@ -114,6 +116,11 @@ struct ClipActionReceipt final {
 
 class ClipEditor final {
 public:
+    ClipEditor() noexcept = default;
+    ClipEditor(const ClipEditor&) = delete;
+    ClipEditor& operator=(const ClipEditor&) = delete;
+    ClipEditor(ClipEditor&&) noexcept = default;
+    ClipEditor& operator=(ClipEditor&&) noexcept = default;
     bool Bind(const Timeline& timeline) noexcept {
         Reset();
         if(!timeline.HasPlayback())return false;
@@ -124,8 +131,8 @@ public:
     }
     void Reset() noexcept {
         sequence_={};
-        undo_={};
-        redo_={};
+        undo_.reset();
+        redo_.reset();
         undoCount_=0;
         redoCount_=0;
         editVersion_=0;
@@ -267,9 +274,10 @@ public:
     }
     ClipActionReceipt Undo(const Timeline& timeline) noexcept {
         if(!Compatible(timeline)||undoCount_==0)return RejectAction();
-        const auto previous=undo_[undoCount_-1];
+        if(!undo_)return RejectAction();
+        const auto previous=(*undo_)[undoCount_-1];
         if(!ValidClipSequence(previous,timeline))return RejectAction();
-        Push(redo_,redoCount_,sequence_);
+        if(!Push(redo_,redoCount_,sequence_))return RejectAction();
         sequence_=previous;
         --undoCount_;
         ++editVersion_;
@@ -277,9 +285,10 @@ public:
     }
     ClipActionReceipt Redo(const Timeline& timeline) noexcept {
         if(!Compatible(timeline)||redoCount_==0)return RejectAction();
-        const auto next=redo_[redoCount_-1];
+        if(!redo_)return RejectAction();
+        const auto next=(*redo_)[redoCount_-1];
         if(!ValidClipSequence(next,timeline))return RejectAction();
-        Push(undo_,undoCount_,sequence_);
+        if(!Push(undo_,undoCount_,sequence_))return RejectAction();
         sequence_=next;
         --redoCount_;
         ++editVersion_;
@@ -290,8 +299,8 @@ public:
         // next-ID high-water. A restored snapshot may never reuse an ID.
         if(!ValidClipSequence(snapshot,timeline))return false;
         sequence_=snapshot;
-        undo_={};
-        redo_={};
+        undo_.reset();
+        redo_.reset();
         undoCount_=redoCount_=0;
         ++editVersion_;
         return true;
@@ -303,27 +312,34 @@ private:
     ClipActionReceipt RejectAction() const noexcept {
         return {false,Reject::InvalidAction,sequence_.count,0,false};
     }
-    static void Push(std::array<ClipSequence,ClipUndoDepth>& history,
+    using History=std::array<ClipSequence,ClipUndoDepth>;
+    static bool Push(std::unique_ptr<History>& history,
         std::size_t& count,const ClipSequence& item) noexcept {
-        if(count<ClipUndoDepth)history[count++]=item;
+        if(!history) {
+            history.reset(new(std::nothrow) History{});
+            if(!history)return false;
+        }
+        if(count<ClipUndoDepth)(*history)[count++]=item;
         else {
             for(std::size_t i=1;i<ClipUndoDepth;++i)
-                history[i-1]=history[i];
-            history[ClipUndoDepth-1]=item;
+                (*history)[i-1]=(*history)[i];
+            (*history)[ClipUndoDepth-1]=item;
         }
+        return true;
     }
     ClipActionReceipt Commit(const ClipSequence& candidate,
         const Timeline& timeline,std::uint64_t id) noexcept {
         if(!ValidClipSequence(candidate,timeline))return RejectAction();
-        Push(undo_,undoCount_,sequence_);
+        if(!Push(undo_,undoCount_,sequence_))return RejectAction();
+        redo_.reset();
         redoCount_=0;
         sequence_=candidate;
         ++editVersion_;
         return {true,Reject::None,sequence_.count,id,false};
     }
     ClipSequence sequence_{};
-    std::array<ClipSequence,ClipUndoDepth> undo_{};
-    std::array<ClipSequence,ClipUndoDepth> redo_{};
+    std::unique_ptr<History> undo_{};
+    std::unique_ptr<History> redo_{};
     std::size_t undoCount_=0;
     std::size_t redoCount_=0;
     std::uint64_t editVersion_=0;

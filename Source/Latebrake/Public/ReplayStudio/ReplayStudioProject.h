@@ -5,6 +5,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <new>
 #include <optional>
 #include <string_view>
 
@@ -151,10 +153,15 @@ inline ProjectMergeReport MergeProjects(ProjectSnapshot& destination,
 
 class ProjectHistory final {
 public:
+    ProjectHistory() noexcept = default;
+    ProjectHistory(const ProjectHistory&) = delete;
+    ProjectHistory& operator=(const ProjectHistory&) = delete;
+    ProjectHistory(ProjectHistory&&) noexcept = default;
+    ProjectHistory& operator=(ProjectHistory&&) noexcept = default;
     void Reset() noexcept {
         current_={};
-        history_={};
-        future_={};
+        history_.reset();
+        future_.reset();
         past_=0;
         next_=0;
     }
@@ -175,42 +182,50 @@ public:
            project.attempt!=current_.attempt||
            project.revision!=current_.revision||
            project.editRevision<=current_.editRevision)return false;
-        Push(history_,past_,current_);
+        if(!Push(history_,past_,current_))return false;
         current_=project;
         next_=0;
         return true;
     }
     bool Undo(const Timeline& timeline) noexcept {
         if(!past_||!ValidProjectSnapshot(current_,timeline))return false;
-        const auto restore=history_[past_-1];
+        if(!history_)return false;
+        const auto restore=(*history_)[past_-1];
         if(!ValidProjectSnapshot(restore,timeline))return false;
-        Push(future_,next_,current_);
+        if(!Push(future_,next_,current_))return false;
         --past_;
         current_=restore;
         return true;
     }
     bool Redo(const Timeline& timeline) noexcept {
         if(!next_||!ValidProjectSnapshot(current_,timeline))return false;
-        const auto restore=future_[next_-1];
+        if(!future_)return false;
+        const auto restore=(*future_)[next_-1];
         if(!ValidProjectSnapshot(restore,timeline))return false;
-        Push(history_,past_,current_);
+        if(!Push(history_,past_,current_))return false;
         --next_;
         current_=restore;
         return true;
     }
 private:
-    static void Push(std::array<ProjectSnapshot,MaximumProjectHistory>& values,
+    using History=std::array<ProjectSnapshot,MaximumProjectHistory>;
+    static bool Push(std::unique_ptr<History>& values,
         std::size_t& size,const ProjectSnapshot& value) noexcept {
-        if(size<MaximumProjectHistory) values[size++]=value;
+        if(!values) {
+            values.reset(new(std::nothrow) History{});
+            if(!values)return false;
+        }
+        if(size<MaximumProjectHistory)(*values)[size++]=value;
         else {
             for(std::size_t i=1;i<MaximumProjectHistory;++i)
-                values[i-1]=values[i];
-            values[MaximumProjectHistory-1]=value;
+                (*values)[i-1]=(*values)[i];
+            (*values)[MaximumProjectHistory-1]=value;
         }
+        return true;
     }
     ProjectSnapshot current_{};
-    std::array<ProjectSnapshot,MaximumProjectHistory> history_{};
-    std::array<ProjectSnapshot,MaximumProjectHistory> future_{};
+    std::unique_ptr<History> history_{};
+    std::unique_ptr<History> future_{};
     std::size_t past_=0;
     std::size_t next_=0;
 };

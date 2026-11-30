@@ -46,6 +46,7 @@ struct DrawPrimitive final {
     bool changesGame=false;
 };
 struct RenderPlan final {
+    RenderPlan():operations(MaximumDrawPrimitives){}
     bool valid=false;
     bool sourceOnly=true;
     bool mutatesCanvas=false;
@@ -57,7 +58,7 @@ struct RenderPlan final {
     int focus=0;
     std::size_t count=0;
     std::size_t discarded=0;
-    std::array<DrawPrimitive,MaximumDrawPrimitives> operations{};
+    std::vector<DrawPrimitive> operations;
     const DrawPrimitive* At(std::size_t i) const noexcept {
         return i<count?&operations[i]:nullptr;
     }

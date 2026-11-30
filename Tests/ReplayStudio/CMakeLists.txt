@@ -42,6 +42,13 @@ foreach(TEST_SOURCE IN LISTS REPLAY_STUDIO_TEST_SOURCES)
     get_filename_component(TEST_NAME "${TEST_SOURCE}" NAME_WE)
     add_executable("${TEST_NAME}" "${TEST_SOURCE}")
     target_link_libraries("${TEST_NAME}" PRIVATE latebrake_replay_studio)
+    # Portable tests use assert for both admission and verification; do not
+    # let optimized builds silently skip those operations.
+    if(MSVC)
+        target_compile_options("${TEST_NAME}" PRIVATE /UNDEBUG)
+    else()
+        target_compile_options("${TEST_NAME}" PRIVATE -UNDEBUG)
+    endif()
     target_include_directories("${TEST_NAME}" PRIVATE
         "${REPLAY_STUDIO_ROOT}/Tests/Standalone")
     if(TEST_NAME MATCHES "ReplayStudioNative(Bridge|SummaryIntegration)Tests")
@@ -59,6 +66,11 @@ if(REPLAY_STUDIO_ENABLE_CLI)
     add_executable(replay-studio-fixture
         "${REPLAY_STUDIO_ROOT}/Tests/Standalone/ReplayStudioArchiveFixtureTool.cpp")
     target_link_libraries(replay-studio-fixture PRIVATE latebrake_replay_studio)
+    if(MSVC)
+        target_compile_options(replay-studio-fixture PRIVATE /UNDEBUG)
+    else()
+        target_compile_options(replay-studio-fixture PRIVATE -UNDEBUG)
+    endif()
     target_include_directories(replay-studio-fixture PRIVATE
         "${REPLAY_STUDIO_ROOT}/Tests/Standalone")
 endif()
