@@ -2668,3 +2668,115 @@ add_latebrake_portable_research_test(PhysicalRaceSessionReview)
 add_latebrake_portable_research_test(PhysicalRaceTelemetryRegression)
 add_latebrake_portable_research_test(PhysicalRaceTelemetryLongRun)
 add_latebrake_portable_research_test(PhysicalRaceTelemetryBoundary)
+
+# Proven read-only portable driving-coach evidence models imported from the
+# unmerged experimental branch; no native game-play integration here.
+add_latebrake_portable_research_test(DrivingCoachInsights)
+add_latebrake_portable_research_test(DrivingCoachReview)
+add_latebrake_portable_research_test(DrivingCoachFocusAreas)
+add_latebrake_portable_research_test(DrivingCoachPracticeGoals)
+add_latebrake_portable_research_test(DrivingCoachSectorJournal)
+add_latebrake_portable_research_test(DrivingCoachSectorOverview)
+add_latebrake_portable_research_test(DrivingCoachSectorComparison)
+
+# Source-only bounded practice setup, experiment and gate-reference models.
+add_latebrake_portable_research_test(PracticeAttemptSeries)
+add_latebrake_portable_research_test(PracticeExperimentPlan)
+add_latebrake_portable_research_test(PracticeGateReference)
+add_latebrake_portable_research_test(PracticeLaunchPreview)
+add_latebrake_portable_research_test(PracticeSessionHistory)
+add_latebrake_portable_research_test(PracticeSetupAnalysisCache)
+add_latebrake_portable_research_test(PracticeSetupCatalogue)
+add_latebrake_portable_research_test(PracticeTrialSetup)
+
+# Bounded source-only career, Garage and menu planning models (no UE certification).
+add_latebrake_portable_research_test(CameraMotionPreference)
+add_latebrake_portable_research_test(CareerCatalogue)
+add_latebrake_portable_research_test(CareerEventCards)
+add_latebrake_portable_research_test(CareerMenuSelection)
+add_latebrake_portable_research_test(CareerRoadmap)
+add_latebrake_portable_research_test(GarageAppearanceGlyph)
+add_latebrake_portable_research_test(GarageAppearancePalette)
+add_latebrake_portable_research_test(GarageBudgetAdvisor)
+add_latebrake_portable_research_test(GarageLookEditHistory)
+add_latebrake_portable_research_test(GarageLookShareCode)
+add_latebrake_portable_research_test(GaragePaletteLegibility)
+add_latebrake_portable_research_test(GaragePaletteNavigation)
+add_latebrake_portable_research_test(GaragePointerArbitration)
+add_latebrake_portable_research_test(GaragePurchasePanel)
+add_latebrake_portable_research_test(GarageShowroomLane)
+add_latebrake_portable_research_test(GarageShowroomQuickView)
+add_latebrake_portable_research_test(GarageShowroomSchematic)
+add_latebrake_portable_research_test(GarageVehicleCards)
+add_latebrake_portable_research_test(HudButtonCaptionFit)
+add_latebrake_portable_research_test(HudScalePreference)
+add_latebrake_portable_research_test(HudTelemetryPriority)
+add_latebrake_portable_research_test(MainMenuDashboard)
+add_latebrake_portable_research_test(PracticeTrialPanel)
+add_latebrake_portable_research_test(QuickRaceChoicePanel)
+add_latebrake_portable_research_test(SettingsMenuPanel)
+
+# Offline read-only source motion, setup and frame geometry analysis.
+add_latebrake_portable_research_test(DriveCommandTrace)
+add_latebrake_portable_research_test(GhostSetupGuard)
+add_latebrake_portable_research_test(OriginalVehicleMaterialFinish)
+add_latebrake_portable_research_test(OriginalVehicleRoofStripe)
+add_latebrake_portable_research_test(PlanarFootprintSweep)
+add_latebrake_portable_research_test(PlayerLapMotionJournal)
+add_latebrake_portable_research_test(PlayerSectorMotionReview)
+add_latebrake_portable_research_test(WholeRaceLapHistory)
+
+
+# Source-only coach CSV integration: portable parser and historical stats agree.
+function(add_latebrake_coach_csv_regression suffix)
+    set(target "latebrake_coach_csv_${suffix}")
+    add_executable(${target} "${suffix}Tests.cpp"
+        ../../Source/Latebrake/Private/Racing/DrivingSessionStats.cpp)
+    target_include_directories(${target} PRIVATE ../../Source/Latebrake/Public)
+    target_compile_features(${target} PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /WX)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME "CoachCsv${suffix}" COMMAND ${target})
+endfunction()
+add_latebrake_coach_csv_regression(CoachCsvBatch)
+add_latebrake_coach_csv_regression(CoachCsvBatchPairs)
+add_latebrake_coach_csv_regression(CoachCsvComparison)
+add_latebrake_coach_csv_regression(CoachCsvPolicy)
+add_latebrake_coach_csv_regression(CoachCsvQuality)
+add_latebrake_coach_csv_regression(CoachCsvWindowAudit)
+add_latebrake_coach_csv_regression(DrivingCoachIntegrity)
+add_latebrake_coach_csv_regression(DrivingSessionCoachIntegration)
+
+add_executable(latebrake_coach_telemetry_inspector
+    ../../Tools/CoachTelemetry/CoachTelemetryInspector.cpp
+    ../../Source/Latebrake/Private/Racing/DrivingSessionStats.cpp)
+target_include_directories(latebrake_coach_telemetry_inspector PRIVATE
+    ../../Source/Latebrake/Public)
+target_compile_features(latebrake_coach_telemetry_inspector PRIVATE cxx_std_20)
+if(MSVC)
+    target_compile_options(latebrake_coach_telemetry_inspector PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_coach_telemetry_inspector PRIVATE
+        -Wall -Wextra -Wpedantic -Werror)
+endif()
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME CoachCsvInspectorIntegration COMMAND ${CMAKE_COMMAND} -E env
+        "LATEBRAKE_COACH_INSPECTOR=$<TARGET_FILE:latebrake_coach_telemetry_inspector>"
+        "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../Editor/CoachCsvCliIntegrationTests.py")
+endif()
+
+# Practice review objects inspect the real portable race state; no fake lap math.
+foreach(name IN ITEMS PracticeAttemptSeries PracticeExperimentPlan
+    PracticeGateReference PracticeLaunchPreview PracticeSessionHistory
+    PracticeSetupAnalysisCache PracticeSetupCatalogue PracticeTrialSetup)
+    target_sources(latebrake_research_${name} PRIVATE
+        ../../Source/Latebrake/Private/Racing/RaceProgress.cpp)
+endforeach()
+# Whole-race end-to-end receipt tests exercise the same non-header-only
+# current race clock; link production code rather than providing test stubs.
+target_sources(latebrake_research_WholeRaceLapHistory PRIVATE
+    ../../Source/Latebrake/Private/Racing/RaceProgress.cpp)
