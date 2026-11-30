@@ -3,6 +3,9 @@
 #include <iostream>
 
 using namespace latebrake::racecraft::telemetry;
+
+static_assert(sizeof(PhysicalRaceTelemetryHistory) <= 512,
+              "telemetry ring storage must remain off the default Windows thread stack");
 using namespace latebrake::racecraft::telemetry::test;
 
 static void ConfigureAndReset()

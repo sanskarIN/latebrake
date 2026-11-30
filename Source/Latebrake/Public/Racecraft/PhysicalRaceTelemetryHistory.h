@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <vector>
 
 namespace latebrake::racecraft::telemetry
 {
@@ -128,7 +129,14 @@ public:
 
     void Reset() noexcept
     {
-        Buffer = {};
+        if (Buffer.size() != TelemetryHistoryCapacity)
+        {
+            Buffer.assign(TelemetryHistoryCapacity, ReviewedFrame{});
+        }
+        else
+        {
+            std::fill(Buffer.begin(), Buffer.end(), ReviewedFrame{});
+        }
         Count = 0;
         Next = 0;
         AcceptedFrames = 0;
@@ -739,7 +747,7 @@ private:
 
     void ClearFrames() noexcept
     {
-        Buffer = {};
+        std::fill(Buffer.begin(), Buffer.end(), ReviewedFrame{});
         Count = 0;
         Next = 0;
     }
@@ -752,7 +760,7 @@ private:
     }
 
     TelemetrySettings Settings{};
-    std::array<ReviewedFrame, TelemetryHistoryCapacity> Buffer{};
+    std::vector<ReviewedFrame> Buffer = std::vector<ReviewedFrame>(TelemetryHistoryCapacity);
     std::size_t Count = 0;
     std::size_t Next = 0;
     std::uint64_t AcceptedFrames = 0;
