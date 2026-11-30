@@ -2,6 +2,9 @@
 #include "ReplayStudio/ReplayStudioArchive.h"
 #include "ReplayStudio/ReplayStudioClips.h"
 #include "ReplayStudio/ReplayStudioProject.h"
+#include "ReplayStudio/ReplayStudioRenderModels.h"
+#include "ReplayStudio/ReplayStudioSchematicCanvas.h"
+#include "ReplayStudio/ReplayStudioTelemetryRibbon.h"
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -24,6 +27,12 @@ static_assert(sizeof(ClipEditor)<=16384,
     "Clip undo/redo history must not live in every Session stack frame");
 static_assert(sizeof(ProjectHistory)<=65536,
     "Project undo/redo history must use bounded heap storage");
+static_assert(sizeof(RenderPlan)<=1024,
+    "Render primitive storage must not consume the Windows thread stack");
+static_assert(sizeof(SchematicCanvas)<=1024,
+    "Schematic command storage must not consume the Windows thread stack");
+static_assert(sizeof(RibbonReport)<=1024,
+    "Telemetry ribbon storage must not consume the Windows thread stack");
 static_assert(std::is_nothrow_move_constructible_v<Timeline>);
 static_assert(std::is_nothrow_move_assignable_v<Timeline>);
 

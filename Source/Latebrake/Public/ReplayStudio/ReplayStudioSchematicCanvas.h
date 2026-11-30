@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <vector>
 
 namespace latebrake::studio {
 
@@ -58,6 +59,7 @@ struct SchematicMarker final {
 };
 
 struct SchematicCanvas final {
+    SchematicCanvas():lines(SchematicCommandCapacity){}
     bool valid=false;
     SchematicRect viewport{};
     SchematicRect map{};
@@ -65,7 +67,7 @@ struct SchematicCanvas final {
     std::uint64_t attempt=0;
     std::size_t strokes=0;
     std::size_t dropped=0;
-    std::array<SchematicStroke,SchematicCommandCapacity> lines{};
+    std::vector<SchematicStroke> lines;
     std::array<SchematicMarker,CarCount> markers{};
     std::size_t visibleCars=0;
     bool sourceOnly=true;
