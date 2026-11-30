@@ -321,6 +321,19 @@ public:
         return Timeline.Evaluate(seconds);
     }
 
+    // Expose only a frozen, qualified copy of existing physical six-car samples.
+    // Never permits imports, replay playback, or a GUI to write race authority.
+    bool TryReadFrozenFrame(std::size_t chronologicalIndex,
+        PhysicalReplayFrame& out) const noexcept
+    {
+        out={};
+        if(!Finished || !Review.Valid || !Coverage.Frozen ||
+           !Coverage.HasReplay ||
+           chronologicalIndex>=Coverage.RetainedFrames)
+            return false;
+        return Timeline.TryReadFrame(chronologicalIndex,out);
+    }
+
 private:
     struct ArchivedSegment final
     {

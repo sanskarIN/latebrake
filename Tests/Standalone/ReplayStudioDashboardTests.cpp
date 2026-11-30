@@ -1,0 +1,66 @@
+#include "ReplayStudioFixture.h"
+#include "ReplayStudio/ReplayStudioDashboard.h"
+#include <cassert>
+using namespace latebrake::studio;
+int main() {
+    Session session;
+    auto t=fixture::MakeTimeline(150);
+    for(std::size_t i=0;i<t.Size();++i)assert(session.Record(*t.At(i)));
+    assert(session.Seal());
+    DashboardController dashboard;
+    assert(dashboard.Bind(session));
+    auto s=dashboard.Present(session);
+    assert(s.valid&&s.cardCount==8);
+    assert(s.tab==DashboardTab::Overview);
+    assert(!s.changesOfficialRace&&!s.provenanceAuthenticated);
+    for(std::size_t i=0;i<s.cardCount;++i)assert(!s.cards[i].official);
+    DashboardCommand cmd;
+    cmd.attempt=17;cmd.sequence=1;
+    cmd.locallyFocused=true;cmd.resultsMenuVisible=true;
+    cmd.action=DashboardAction::NextTab;
+    assert(dashboard.Act(cmd,session));
+    s=dashboard.Present(session);
+    assert(s.valid&&s.tab==DashboardTab::Traffic);
+    assert(!dashboard.Act(cmd,session));
+    cmd.sequence=2;cmd.action=DashboardAction::FocusNext;
+    assert(dashboard.Act(cmd,session));
+    assert(dashboard.Present(session).focus==1);
+    cmd.sequence=3;cmd.action=DashboardAction::SelectRange;
+    cmd.range={0.5,3.0};
+    assert(dashboard.Act(cmd,session));
+    assert(dashboard.Present(session).selectedStart==0.5);
+    cmd.sequence=4;cmd.action=DashboardAction::SelectTab;cmd.tab=4;
+    assert(dashboard.Act(cmd,session));
+    s=dashboard.Present(session);
+    assert(s.valid&&s.tab==DashboardTab::Evidence);
+    assert(s.cardCount==6);
+    cmd.sequence=5;cmd.action=DashboardAction::SelectTab;cmd.tab=100;
+    assert(!dashboard.Act(cmd,session));
+    cmd.tab=0;cmd.gameIsPaused=true;
+    assert(!dashboard.Act(cmd,session));
+    cmd.gameIsPaused=false;cmd.locallyFocused=false;
+    assert(!dashboard.Act(cmd,session));
+    cmd.locallyFocused=true;
+    assert(dashboard.Act(cmd,session));
+    cmd.sequence=6;cmd.action=DashboardAction::ResetRange;
+    assert(dashboard.Act(cmd,session));
+    assert(dashboard.Present(session).selectedStart==t.First()->activeSeconds);
+    cmd.sequence=7;cmd.action=DashboardAction::ToggleCompact;
+    assert(dashboard.Act(cmd,session));
+    assert(dashboard.Present(session).compact);
+    Session foreign;
+    auto another=fixture::MakeTimeline(3);
+    auto first=*another.First();first.attempt=99;
+    auto second=*another.At(1);second.attempt=99;
+    auto third=*another.At(2);third.attempt=99;
+    assert(foreign.Record(first));
+    assert(foreign.Record(second));
+    assert(foreign.Record(third));
+    assert(foreign.Seal());
+    assert(!dashboard.Present(foreign).valid);
+    assert(dashboard.Bind(foreign));
+    assert(dashboard.Present(foreign).attempt==99);
+    assert(dashboard.Present(foreign).focus==0);
+    assert(!dashboard.Present(session).valid);
+    return 0;
+}
