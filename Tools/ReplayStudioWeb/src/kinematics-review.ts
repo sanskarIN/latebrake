@@ -171,7 +171,10 @@ function buildInterval(a:Frame,b:Frame,slot:Slot,index:number,
   settings:KinematicSettings):KinematicInterval {
   const dt=b.activeSeconds-a.activeSeconds;
   const step=Number(b.sourceFrame-a.sourceFrame);
-  const eligible=step<=settings.maximumSourceStep&&dt>0&&
+  // Source continuity is an invariant, not a configurable relaxation.
+  // Never estimate derivatives across a missing source frame, even when
+  // a caller supplies a permissive maximumSourceStep review setting.
+  const eligible=step===1&&step<=settings.maximumSourceStep&&dt>0&&
     dt<=settings.maximumSampleSeconds+1e-8;
   const ca=a.cars[slot],cb=b.cars[slot],p=ca.position,q=cb.position;
   const dx=positionDisplacement(p,q);
