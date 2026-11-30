@@ -2768,3 +2768,11 @@ if(Python3_Interpreter_FOUND)
         "LATEBRAKE_COACH_INSPECTOR=$<TARGET_FILE:latebrake_coach_telemetry_inspector>"
         "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../Editor/CoachCsvCliIntegrationTests.py")
 endif()
+
+# Practice review objects inspect the real portable race state; no fake lap math.
+foreach(name IN ITEMS PracticeAttemptSeries PracticeExperimentPlan
+    PracticeGateReference PracticeLaunchPreview PracticeSessionHistory
+    PracticeSetupAnalysisCache PracticeSetupCatalogue PracticeTrialSetup)
+    target_sources(latebrake_research_${name} PRIVATE
+        ../../Source/Latebrake/Private/Racing/RaceProgress.cpp)
+endforeach()

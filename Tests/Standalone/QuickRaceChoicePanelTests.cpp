@@ -48,7 +48,7 @@ void ChoicesAndDescriptions()
         Require(desc.Laps==laps[i] && desc.RequestedRivals==rivals[i] &&
             std::string_view(desc.Title).size()>0 && std::string_view(desc.Status).size()>0,
             "actual event dimensions and labels");
-        choice=NextQuickRaceMenuChoice(choice);
+        choice=NextReviewQuickRaceMenuChoice(choice);
     }
     Require(QuickRaceChoiceIndex(choice)==0,"complete cycle");
     snapshot.ExperimentalFleetFlag=true;
