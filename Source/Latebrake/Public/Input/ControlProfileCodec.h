@@ -66,18 +66,15 @@ inline std::uint32_t Fnv1a32(std::span<const std::uint8_t> bytes) noexcept
 class Writer final
 {
 public:
-    explicit Writer(std::size_t reserve)
-    {
-        Data.reserve(reserve);
-    }
+    Writer() : Data(MaximumControlProfileArchiveBytes) {}
 
     bool Byte(std::uint8_t value)
     {
-        if (Data.size() >= MaximumControlProfileArchiveBytes)
+        if (Position >= Data.size())
         {
             return false;
         }
-        Data.push_back(value);
+        Data[Position++] = value;
         return true;
     }
 
@@ -133,11 +130,20 @@ public:
         return true;
     }
 
-    const std::vector<std::uint8_t>& Read() const noexcept { return Data; }
-    std::vector<std::uint8_t> Take() noexcept { return std::move(Data); }
+    std::span<const std::uint8_t> Read() const noexcept
+    {
+        return {Data.data(), Position};
+    }
+
+    std::vector<std::uint8_t> Take() noexcept
+    {
+        Data.resize(Position);
+        return std::move(Data);
+    }
 
 private:
     std::vector<std::uint8_t> Data{};
+    std::size_t Position = 0;
 };
 
 class Reader final
@@ -366,7 +372,7 @@ inline EncodedControlProfile EncodeControlProfile(
         return result;
     }
 
-    Writer writer(2048 + profile.Bindings.Size() * 24);
+    Writer writer;
     for (const auto byte : ControlProfileMagic)
     {
         if (!writer.Byte(byte))
