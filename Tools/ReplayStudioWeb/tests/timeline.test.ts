@@ -163,3 +163,38 @@ test('exact source observations cannot mutate the sealed timeline',()=>{
   (between.cars[0].position as {x:number}).x=99888;
   assert.equal(t.frames[0].cars[0].position.x,original);
 });
+
+test('direct ReplayTimeline construction rejects forged archive metadata',()=>{
+  const base=fixtureArchive(8);
+  const tampered=[
+    {...base,imported:false},
+    {...base,authoritative:true},
+    {...base,identity:'not-the-source'},
+    {...base,checksum:-1},
+    {...base,sizeBytes:base.sizeBytes+1},
+    {...base,header:{...base.header,declaredFrames:9}},
+    {...base,header:{...base.header,flags:0}},
+    {...base,frames:base.frames.slice(0,7)}
+  ];
+  for(const changed of tampered)
+    assert.throws(()=>new ReplayTimeline(changed as never),ArchiveError);
+});
+test('direct timeline rejects fabricated invalid frames and broken motion continuity',()=>{
+  const base=fixtureArchive(5);
+  const tampered=[
+    {...base,frames:base.frames.map((f,i)=>i===2?{...f,sourceFrame:2n}:f)},
+    {...base,frames:base.frames.map((f,i)=>i===2?{...f,attempt:0n}:f)},
+    {...base,frames:base.frames.map((f,i)=>i===2?{...f,activeSeconds:0.1}:f)},
+    {...base,frames:base.frames.map((f,i)=>i===2?{...f,
+      cars:f.cars.map((car,s)=>s===1?{...car,actor:20n}:car) as unknown as Frame['cars']}:f)}
+  ];
+  for(const changed of tampered)
+    assert.throws(()=>new ReplayTimeline(changed as never),ArchiveError);
+});
+test('direct canonical archive remains a valid immutable independent timeline',()=>{
+  const base=fixtureArchive(20),t=new ReplayTimeline(base);
+  assert.equal(t.size,20);
+  assert.equal(t.identity,base.identity);
+  assert.equal(Object.isFrozen(t.archive),true);
+  assert.equal(Object.isFrozen(t.frames[0].cars),true);
+});
