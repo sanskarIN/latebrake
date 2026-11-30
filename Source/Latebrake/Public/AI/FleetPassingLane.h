@@ -189,12 +189,12 @@ inline FleetPassGeometry InspectFleetPassGeometry(const FleetPassSample& sample)
         return out;
     // All actual blockers must be present; degraded off-road context can
     // still use ordinary traffic braking but cannot begin a lane change.
-    const auto context = InspectFleetRoadContext(sample.Traffic,
-        FleetForecastRoadPolicy::StrictAllBodies);
-    if (!context.Valid)
+    // Reuse the existing mainline strict six-body roster/road validator.
+    // Degraded-road experimental policies are deliberately not imported;
+    // a missing, duplicate or off-asphalt blocker must fail closed.
+    if (!ValidateSixCarFleet(sample.Traffic, out.Roster))
         return out;
     out.Straight = DescribeFleetIncomingStraight(sample.NextGate);
-    out.Roster = context.Roster;
     out.Self = FleetPassProjectBody(sample.Traffic.Self, out.Straight);
     for (int i = 0; i < MaxRecoveryObstacles; ++i)
         out.Others[static_cast<std::size_t>(i)] =
