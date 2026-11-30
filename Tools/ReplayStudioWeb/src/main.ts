@@ -31,12 +31,14 @@ import {triageReplay,summarizeTriage} from './review-triage.js';
 import {diagnoseCapture} from './capture-diagnostics.js';
 import {calculatePace} from './pace-review.js';
 import {analyzeKinematics} from './kinematics-review.js';
+import {KinematicsWorkbench} from './kinematics-workbench.js';
 
 class ReplayStudioApp {
   private readonly player=new ReplayPlayer();
   private readonly map=new ReplayMapCanvas(el<HTMLCanvasElement>('mapCanvas'));
   private readonly charts=new TelemetryCanvas(el<HTMLCanvasElement>('chartCanvas'));
   private readonly workbench=new EvidenceWorkbench();
+  private readonly kinematics=new KinematicsWorkbench();
   private readonly shelf=new SessionShelf();
   private primary:LocalLoadResult|null=null;
   private secondary:LocalLoadResult|null=null;
@@ -63,6 +65,10 @@ class ReplayStudioApp {
       this.focusCar(selection.slot);
     };
     this.workbench.onMessage=(message,error)=>this.announce(message,error);
+    this.kinematics.onJump=entry=>{
+      this.montage?.stop();this.player.pause('kinematics');
+      this.player.seek(entry.time,'kinematics');this.focusCar(entry.slot);
+    };
     this.bindNotes();this.bindClips();this.bindCompare();this.bindExport();
     this.bindTrafficReview();this.bindChecklist();this.bindReviewProject();
     this.bindShelf();
@@ -157,6 +163,7 @@ class ReplayStudioApp {
     this.map.load(loaded.timeline);this.map.setComparison(null);
     this.map.setHeatmap(null);el<HTMLSelectElement>('mapHeatmap').value='none';
     this.workbench.load(loaded.timeline);
+    this.kinematics.load(loaded.timeline);
     this.map.setOptions({...DEFAULT_MAP,focus:this.focus});
     this.charts.load(loaded.timeline);this.charts.setComparison(null);
     this.charts.configure({channel:'speed',selected:[0,1,2,3,4,5],comparison:false});
@@ -269,6 +276,7 @@ class ReplayStudioApp {
   }
   private focusCar(slot:Slot):void {
     this.focus=slot;this.map.setOptions({focus:slot});
+    this.kinematics.setFocus(slot);
     this.renderRoster();this.renderLegend();this.renderPractice();this.renderTriage();this.dirty=true;
   }
   private renderRoster():void {
