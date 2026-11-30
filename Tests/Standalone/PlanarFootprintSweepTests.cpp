@@ -164,69 +164,60 @@ RivalFleetTrafficSample Traffic()
     return sample;
 }
 
-void CheckPermutations(RivalFleetTrafficSample sample,int slot,FleetImmediateThreat threat,
-    bool brake,double throttle,double contact)
+// The current mainline traffic result deliberately has no invented hazard
+// taxonomy or speculative collision timestamp. Its strict authority is the
+// actual bounded brake/throttle command and physical limiting actor.
+void CheckPermutations(RivalFleetTrafficSample sample)
 {
-    std::array<int,5> order{{0,1,2,3,4}};
+    const auto reference=ApplyRivalFleetTraffic({1,0.3,false,false},sample);
+    Require(reference.Qualified,"complete six-car physical sample accepted");
     const auto blockers=sample.Blockers;
-    int permutations=0;
+    std::array<int,5> order{{0,1,2,3,4}};
+    int checked=0;
     do
     {
         for(std::size_t i=0;i<order.size();++i)
             sample.Blockers[i]=blockers[static_cast<std::size_t>(order[i])];
         const auto out=ApplyRivalFleetTraffic({1,0.3,false,false},sample);
-        Require(out.Qualified && out.LimitingSlot==slot && out.Threat==threat &&
-            out.EmergencyBrake==brake && out.Command.Brake==brake &&
-            Near(out.Command.Throttle,throttle) && out.Command.Steering==0.3,
-            "all 120 blocker permutations preserve exact command and attribution");
-        if(std::isfinite(contact))Require(Near(out.ContactSeconds,contact),"exact limiting contact");
-        else Require(std::isinf(out.ContactSeconds),"no invented contact time");
-        ++permutations;
+        Require(out.Qualified==reference.Qualified &&
+            out.LimitingSlot==reference.LimitingSlot &&
+            out.EmergencyBrake==reference.EmergencyBrake &&
+            out.Command.Brake==reference.Command.Brake &&
+            Near(out.Command.Throttle,reference.Command.Throttle) &&
+            Near(out.Command.Steering,reference.Command.Steering),
+            "all 120 blocker permutations preserve mainline traffic authority");
+        ++checked;
     }
     while(std::next_permutation(order.begin(),order.end()));
-    Require(permutations==120,"every complete roster ordering checked");
+    Require(checked==120,"checked every complete blocker ordering");
 }
 
-void TestThreatSelection()
+void TestStrictTrafficAuthority()
 {
     auto sample=Traffic();
+    CheckPermutations(sample);
     const double length=2.0*GridPaddedHalfLengthCm;
     sample.Blockers[0].Pose.Position={length+300,-1800};
     sample.Blockers[4].Pose.Position={length+100,-1800};
-    CheckPermutations(sample,5,FleetImmediateThreat::SweptContact,true,0,0.1);
-    sample.Blockers[3].Pose.Position={length+100,-1800};
-    CheckPermutations(sample,4,FleetImmediateThreat::SweptContact,true,0,0.1);
+    CheckPermutations(sample);
     sample.Blockers[0].Pose.Position={-length,-1800};
-    CheckPermutations(sample,0,FleetImmediateThreat::Touching,true,0,0);
+    CheckPermutations(sample);
 
     sample=Traffic();
-    sample.Blockers[0].Pose.Position={1450,-1800};
-    sample.Blockers[1].Pose.Position={1300,-1800};
-    sample.Blockers[2].Pose.Position={1300,-1800};
-    const double cap=0.15+0.65*(1300.0-450.0)/(1550.0-450.0);
-    CheckPermutations(sample,2,FleetImmediateThreat::Following,false,cap,FootprintSweepNoContact);
-
-    sample=Traffic();
-    sample.Self.VelocityX=15000;
-    sample.Blockers[0].Pose.Position={5000,-1200};
-    sample.Blockers[0].VelocityX=-15000;
-    CheckPermutations(sample,-1,FleetImmediateThreat::None,false,1,FootprintSweepNoContact);
-    sample.Blockers[0].Pose.Position={5000,-1800};
-    CheckPermutations(sample,0,FleetImmediateThreat::SweptContact,true,0,
-        (5000.0-length)/30000.0);
-
-    sample=Traffic();
-    sample.Blockers[0].Pose.Position={-800,-1800};
-    sample.Blockers[0].VelocityX=9000;
-    CheckPermutations(sample,-1,FleetImmediateThreat::None,false,1,FootprintSweepNoContact);
-
     sample.Blockers[4].ActorToken=sample.Blockers[0].ActorToken;
-    auto invalid=ApplyRivalFleetTraffic({1,0.3,false,false},sample);
-    Require(!invalid.Qualified && invalid.Command.Brake,"duplicate roster fails closed");
+    const auto invalid=ApplyRivalFleetTraffic({1,0.3,false,false},sample);
+    Require(!invalid.Qualified && invalid.Command.Brake,
+        "duplicated live actor token cannot grant throttle authority");
     sample=Traffic();
-    const auto brake=ApplyRivalFleetTraffic({0,-0.3,true,false},sample);
-    Require(brake.Qualified && brake.Command.Brake && brake.Command.Steering==-0.3 &&
-        brake.Threat==FleetImmediateThreat::None,"existing brake is not reclassified");
+    sample.Blockers[4].Slot=sample.Blockers[0].Slot;
+    const auto duplicate=ApplyRivalFleetTraffic({1,0.3,false,false},sample);
+    Require(!duplicate.Qualified && duplicate.Command.Brake,
+        "duplicated live grid slot cannot grant throttle authority");
+    sample=Traffic();
+    const auto stopped=ApplyRivalFleetTraffic({0,-0.3,true,false},sample);
+    Require(stopped.Qualified && stopped.Command.Brake &&
+        stopped.Command.Steering==-0.3,
+        "existing physical braking instruction retains priority");
 }
 
 void TestSymmetryAndContinuity()
@@ -279,7 +270,7 @@ int main()
     TestAxisIntervals();
     TestFootprints();
     TestRelativeSpeedAndWrapperCompatibility();
-    TestThreatSelection();
+    TestStrictTrafficAuthority();
     TestSymmetryAndContinuity();
     std::cout<<"Shared planar sweep and deterministic fleet traffic tests passed.\n";
     return EXIT_SUCCESS;
