@@ -1,0 +1,11 @@
+# Generated browser modules and optional development dependencies
+/dist/
+/node_modules/
+*.tsbuildinfo
+*.lbrs
+*.lbrreview
+*.html.tmp
+*.latebrake-partial
+.DS_Store
+__pycache__/
+*.pyc
