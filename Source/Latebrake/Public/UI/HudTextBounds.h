@@ -88,16 +88,6 @@ int ChooseHudTextPrefix(
     {
         return -1;
     }
-    // Validate the exact zero-prefix rendering too. A separately sampled
-    // suffix may differ from the actual callback width (e.g. a font/layout
-    // transition). Returning zero without checking would draw text that
-    // is already wider than the permitted HUD lane.
-    const double emptyWidth = measure(0);
-    if (!std::isfinite(emptyWidth) || emptyWidth < 0.0 ||
-        emptyWidth > maxWidth)
-    {
-        return -1;
-    }
     // The complete original was already measured as too wide; never
     // return its full length even if a faulty measurement callback
     // claims that same text plus the suffix would fit.
