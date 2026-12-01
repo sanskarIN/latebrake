@@ -273,7 +273,7 @@ endif()
 add_test(NAME TouchControlLayout COMMAND latebrake_touch_layout_tests)
 
 # Independent career rules: no Unreal SDK or licensed assets required.
-foreach(name IN ITEMS GarageCatalogView CareerCatalog CareerProgress CareerChallenges MenuNavigation ProfileWriteCheckpoint TouchDriveState TouchPressTracker TouchFingerRange TouchViewportGuard TouchViewportSafety CareerLaunchSelection CareerReplayPreparation CircuitGateCrossing DecorationBatchPlan GateDiagnostic GateDiagnosticCounters GateDiagnosticWindow CircuitStartupAudit CircuitCollisionPlan CollisionBlockSetup CircuitSpawnSafety CollisionResponsePolicy)
+foreach(name IN ITEMS GarageCatalogView GarageQuickSelect CareerCatalog CareerProgress CareerChallenges MenuNavigation ProfileWriteCheckpoint TouchDriveState TouchPressTracker TouchFingerRange TouchViewportGuard TouchViewportSafety CareerLaunchSelection CareerReplayPreparation CircuitGateCrossing DecorationBatchPlan GateDiagnostic GateDiagnosticCounters GateDiagnosticWindow CircuitStartupAudit CircuitCollisionPlan CollisionBlockSetup CircuitSpawnSafety CollisionResponsePolicy)
     add_executable(latebrake_${name}_tests ${name}Tests.cpp)
     target_include_directories(latebrake_${name}_tests PRIVATE ../../Source/Latebrake/Public)
     target_compile_features(latebrake_${name}_tests PRIVATE cxx_std_20)
@@ -2149,6 +2149,159 @@ add_latebrake_portable_research_test(CircuitPaceAudit)
 # Detect duplicate pit-review type names across old/new source-only APIs.
 add_latebrake_portable_research_test(PitCompatibility)
 
+# Portable original 1.3-2.4km future racing levels: distinct 68-piece
+# physical road plans, closed graphics ribbons and route pace forecasts.
+# This does NOT cook any Unreal level, grant lap or install a Win64 game.
+add_executable(latebrake_world_scale_original_circuits
+    WorldScaleOriginalCircuitsTests.cpp)
+target_include_directories(latebrake_world_scale_original_circuits PRIVATE
+    ../../Source/Latebrake/Public)
+target_compile_features(latebrake_world_scale_original_circuits PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_world_scale_original_circuits PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_world_scale_original_circuits PRIVATE
+        -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME WorldScaleOriginalCircuits
+    COMMAND latebrake_world_scale_original_circuits)
+
+# Six ORIGINAL road variant 3x2 grid and signed sector planes,
+# without altering Unreal's active GameMode or race progress.
+add_executable(latebrake_world_scale_variant_grid_and_gates
+    WorldScaleVariantGridAndGatesTests.cpp)
+target_include_directories(latebrake_world_scale_variant_grid_and_gates
+    PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_world_scale_variant_grid_and_gates PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_world_scale_variant_grid_and_gates
+        PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_world_scale_variant_grid_and_gates
+        PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME WorldScaleVariantGridAndGates
+    COMMAND latebrake_world_scale_variant_grid_and_gates)
+
+# Source-only six-real-actor observation proof across all six new
+# circuit geometries, with zero actual Unreal standings/lap authority.
+add_executable(latebrake_world_scale_variant_fleet_continuity
+    WorldScaleVariantFleetContinuityTests.cpp)
+target_include_directories(latebrake_world_scale_variant_fleet_continuity
+    PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_world_scale_variant_fleet_continuity
+    PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_world_scale_variant_fleet_continuity
+        PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_world_scale_variant_fleet_continuity
+        PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME WorldScaleVariantFleetContinuity
+    COMMAND latebrake_world_scale_variant_fleet_continuity)
+
+# Conservative real-world XY measured rival control proposal per original
+# variant; does not bind Chaos controls, official laps or online players.
+add_executable(latebrake_world_scale_variant_rival_pilot
+    WorldScaleVariantRivalPilotTests.cpp)
+target_include_directories(latebrake_world_scale_variant_rival_pilot
+    PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_world_scale_variant_rival_pilot
+    PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_world_scale_variant_rival_pilot
+        PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_world_scale_variant_rival_pilot
+        PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME WorldScaleVariantRivalPilot
+    COMMAND latebrake_world_scale_variant_rival_pilot)
+
+# Same-physics-frame six-car source-only braking and following
+# arbitration. No actual Unreal vehicle commands or multiplayer.
+add_executable(latebrake_world_scale_variant_traffic_supervisor
+    WorldScaleVariantTrafficSupervisorTests.cpp)
+target_include_directories(latebrake_world_scale_variant_traffic_supervisor
+    PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_world_scale_variant_traffic_supervisor PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_world_scale_variant_traffic_supervisor
+        PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_world_scale_variant_traffic_supervisor
+        PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME WorldScaleVariantTrafficSupervisor
+    COMMAND latebrake_world_scale_variant_traffic_supervisor)
+
+# Source-only future 1.7km original-road scene geometry. Visual-only:
+# not cooked UE5.8, collision road, driver braking or official checkpoints.
+add_executable(latebrake_world_scale_source_scene
+    WorldScaleSourceSceneTests.cpp)
+target_include_directories(latebrake_world_scale_source_scene PRIVATE
+    ../../Source/Latebrake/Public)
+target_compile_features(latebrake_world_scale_source_scene PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_world_scale_source_scene PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_world_scale_source_scene PRIVATE
+        -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME WorldScaleSourceScene
+    COMMAND latebrake_world_scale_source_scene)
+
+# Visual-only future-world-scale 1.7km road LOD. Mesh source without
+# Unreal Engine rendering, cooked original circuit or Chaos collision.
+add_executable(latebrake_world_scale_visual_lod
+    WorldScaleVisualLodTests.cpp)
+target_include_directories(latebrake_world_scale_visual_lod PRIVATE
+    ../../Source/Latebrake/Public)
+target_compile_features(latebrake_world_scale_visual_lod PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_world_scale_visual_lod PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_world_scale_visual_lod PRIVATE
+        -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME WorldScaleVisualLod
+    COMMAND latebrake_world_scale_visual_lod)
+
+# Nonphysical roadside 3-level rail/post proposals on original 1.7km
+# source route. No Unreal WorldStatic safety barrier actor is built.
+add_executable(latebrake_world_scale_guardrail_scene
+    WorldScaleGuardrailSceneTests.cpp)
+target_include_directories(latebrake_world_scale_guardrail_scene PRIVATE
+    ../../Source/Latebrake/Public)
+target_compile_features(latebrake_world_scale_guardrail_scene PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_world_scale_guardrail_scene PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_world_scale_guardrail_scene PRIVATE
+        -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME WorldScaleGuardrailScene
+    COMMAND latebrake_world_scale_guardrail_scene)
+
+# Pure C++20 512-station candidate racing corridor and pace advisory.
+# No Unreal car steering, collisions, passing or lap authority.
+add_executable(latebrake_world_scale_candidate_racing_line
+    WorldScaleCandidateRacingLineTests.cpp)
+target_include_directories(latebrake_world_scale_candidate_racing_line
+    PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_world_scale_candidate_racing_line
+    PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_world_scale_candidate_racing_line
+        PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_world_scale_candidate_racing_line
+        PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME WorldScaleCandidateRacingLine
+    COMMAND latebrake_world_scale_candidate_racing_line)
+
 # Source-only original-circuit projection: deterministic CTest smoke and
 # opt-in --profile synthetic 30/60/120 Hz measurements (not UE timing).
 add_executable(latebrake_world_scale_projection_profile
@@ -2164,3 +2317,553 @@ else()
 endif()
 add_test(NAME WorldScaleProjectionProfile
     COMMAND latebrake_world_scale_projection_profile)
+
+# Conservative read-only broad phase; compare every returned field with
+# the unchanged O(512) route reference, not live Unreal gameplay.
+add_executable(latebrake_world_scale_projection_blocks
+    WorldScaleProjectionBlockIndexTests.cpp)
+target_include_directories(latebrake_world_scale_projection_blocks PRIVATE
+    ../../Source/Latebrake/Public)
+target_compile_features(latebrake_world_scale_projection_blocks PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_world_scale_projection_blocks PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_world_scale_projection_blocks PRIVATE
+        -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME WorldScaleProjectionBlocks
+    COMMAND latebrake_world_scale_projection_blocks)
+
+# Source-only opt-in A/B performance measurements with fully identical
+# output regression; default CTest uses only a small deterministic smoke.
+add_executable(latebrake_world_scale_projection_ab_profile
+    WorldScaleProjectionABProfileTests.cpp)
+target_include_directories(latebrake_world_scale_projection_ab_profile
+    PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_world_scale_projection_ab_profile
+    PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_world_scale_projection_ab_profile PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_world_scale_projection_ab_profile
+        PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME WorldScaleProjectionABProfile
+    COMMAND latebrake_world_scale_projection_ab_profile)
+
+# Strict portable 512-source-station variable-friction lap speed solver.
+# Never used as live Unreal/Chaos friction or official race evidence.
+add_executable(latebrake_world_scale_variable_grip_pace
+    WorldScaleVariableGripPaceTests.cpp)
+target_include_directories(latebrake_world_scale_variable_grip_pace
+    PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_world_scale_variable_grip_pace PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_world_scale_variable_grip_pace PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_world_scale_variable_grip_pace PRIVATE
+        -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME WorldScaleVariableGripPace
+    COMMAND latebrake_world_scale_variable_grip_pace)
+
+# Optional measured-grip route constraint layered over existing dry
+# world-scale rival pilot; never wired into Unreal GameMode.
+add_executable(latebrake_world_scale_conservative_grip_pilot
+    WorldScaleConservativeGripPilotTests.cpp)
+target_include_directories(latebrake_world_scale_conservative_grip_pilot
+    PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_world_scale_conservative_grip_pilot PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_world_scale_conservative_grip_pilot PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_world_scale_conservative_grip_pilot
+        PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME WorldScaleConservativeGripPilot
+    COMMAND latebrake_world_scale_conservative_grip_pilot)
+
+# Combined opt-in source-only brake/competition C++20 research tests.
+# This preflight does not activate Chaos gameplay or native Win64 builds.
+add_latebrake_portable_research_test(TireLoadTransferResearch)
+add_latebrake_portable_research_test(BrakeForceAllocationResearch)
+add_latebrake_portable_research_test(BrakeSlipModulationResearch)
+add_latebrake_portable_research_test(ModulatedBrakeAllocationResearch)
+add_latebrake_portable_research_test(WheelSpeedPlausibilityResearch)
+add_latebrake_portable_research_test(CompetitionSource)
+add_latebrake_portable_research_test(QualifyingGateTraceSource)
+add_latebrake_portable_research_test(QualifyingSectorReview)
+add_latebrake_portable_research_test(SeasonTitleBounds)
+add_latebrake_portable_research_test(QualifyingEvidencePipeline)
+add_latebrake_portable_research_test(QualifyingGridAudit)
+add_latebrake_portable_research_test(QualifyingStartGridPlan)
+add_latebrake_portable_research_test(ProvisionalRaceControl)
+
+# Independent research advisories; portable only, never connected to Chaos.
+# All source-only CTest registrations retain warnings-as-errors on 3 OSes.
+add_latebrake_portable_research_test(JerkBrakeEnvelope)
+add_latebrake_portable_research_test(PitEntrySpeedEnvelopeResearch)
+
+# Original periodic bank/crest visual geometry for all six future tracks.
+# Source-only: no Unreal/Chaos collision changes or gameplay claims.
+add_latebrake_portable_research_test(WorldScaleBankedRoadPlan)
+
+# Future-circuit bank + grade with friction-reserve closed-loop speed planner.
+# Purely portable source; no real vehicle, Chaos control or race timing.
+add_latebrake_portable_research_test(WorldScaleBankedPacePlan)
+
+# Source-only off-road runoff, gravel, drainage and berm triangles.
+# Absolutely no live WorldStatic collision actor or playable map changes.
+add_latebrake_portable_research_test(WorldScaleRunoffTerrainPlan)
+
+# Six real-actor source observations for bounded read-only replay.
+# No fake Unreal spawn, scoring, collision, credit or saved profile authority.
+add_latebrake_portable_research_test(PhysicalSixCarReplayTimeline)
+
+# Original read-only replay camera geometry and smoothing for six genuine
+# source actors; seven views, no Unreal camera, occlusion or result authority.
+add_latebrake_portable_research_test(PhysicalReplayCameraDirector)
+
+# Authenticated six-car broadcast highlights only; no official pass/rank,
+# scoring, Chaos force, saved profile or deterministic replay authority.
+add_latebrake_portable_research_test(PhysicalReplayRaceEvents)
+
+# Source-only six-car highlight clips from actual motion event witnesses.
+# This editor neither awards race results nor installs Unreal cameras.
+add_latebrake_portable_research_test(PhysicalReplayHighlightClips)
+
+# Original source-only six-circuit off-road 3D landscape furniture and
+# proxy mesh QA; no native actor installation or physical collision.
+add_latebrake_portable_research_test(WorldScaleTracksideScenePlan)
+
+# Deterministic six-circuit source-only 3D scenery frustum and LOD draw budget.
+# No GPU render, real camera occlusion, engine actors, or race clock changes.
+add_latebrake_portable_research_test(WorldScaleTracksideDrawBudget)
+
+# Observed-route 16-sector scenery prefetch, resident and cold capacity QA.
+# Pure source-only predictions; never unload road collision or stream UE assets.
+add_latebrake_portable_research_test(WorldScaleTracksideStreamingPlan)
+
+# Observed physical-water source only: 256-cell rain, drainage, evaporation
+# and pairwise conserved longitudinal diffusion across all six route seams.
+add_latebrake_portable_research_test(WorldScaleObservedWaterFilm)
+
+# Real-water source-only reflection and wet-sheen mesh without new road collision.
+add_latebrake_portable_research_test(WorldScaleObservedPuddleVisuals)
+
+# Source-only six-real-car mist forecast over verified measured road water.
+# No collision, native particles, actual occlusion or official race impact.
+add_latebrake_portable_research_test(ObservedWetSprayVisibility)
+
+# Actual measured wet road grip across six banked tracks, with physically
+# conservative closed-loop braking; never guesses grip from water film.
+add_latebrake_portable_research_test(WorldScaleMeasuredWetGripPace)
+
+# Source-only 24-wheel hydroplaning risk from actual physical tire probes
+# and authenticated six-track water; never applies a tire or steering force.
+add_latebrake_portable_research_test(ObservedTyreWaterContactRisk)
+
+# Native-source six-track, event-based clean-lap/mission ledger; only local
+# evidence, no unverified career rewards or official racing progression.
+add_latebrake_portable_research_test(PhysicalCircuitChallengeEvidence)
+
+# All 36 original six-car/six-track bounded setup previews; authentic
+# vehicle IDs, ownership and wet grip, no Unreal physics or credit mutation.
+add_latebrake_portable_research_test(SixCarCircuitSetupResearch)
+
+# Authenticated four-wheel tire pressure/temperature/tread setup QA for 36
+# original car/track combinations, without real inflation or garage changes.
+add_latebrake_portable_research_test(PhysicalTyreSetupTelemetry)
+
+# Fixed-capacity 64-frame four-wheel tire pressure and wear trend source QA.
+# No live Chaos tire wear, valve correction, or career unlock authority.
+add_latebrake_portable_research_test(PhysicalTyreStintTrend)
+
+# Authentic four-wheel wear trajectory and native pit box evidence produce
+# service-only forecasts without booking, tire pressure writes or awards.
+add_latebrake_portable_research_test(PhysicalTyreServiceForecast)
+
+# Six-circuit source-only nighttime floodlight photometry and bounded
+# visual draw-power/road survey; no actual UE lights, shadows or physics.
+add_latebrake_portable_research_test(WorldScaleNightRaceLightingPlan)
+
+add_latebrake_portable_research_test(PhysicalWetPitStrategy)
+add_latebrake_portable_research_test(PhysicalWetPitDecisionGate)
+add_latebrake_portable_research_test(PhysicalSixCarPitCorridor)
+# Three disjoint, previously authored sibling research tests from PR #425.
+# This integration does not confer native pit, wet-grip or race authority.
+
+# Physical original lamp, road-water and six-car night safety estimate;
+# no real occlusion, native braking, car collision or race-control claims.
+add_latebrake_portable_research_test(PhysicalNightWetVisibilityAudit)
+
+# Exact recorded 32-frame native water-film provenance ring, bounded replay,
+# no interpolation for physics and explicit no-extrapolation audit.
+add_latebrake_portable_research_test(PhysicalWaterFrameArchive)
+
+# Source-verified four actual brake rotors for six original racing cars;
+# conservative fade/wear diagnosis, never native braking or garage credits.
+add_latebrake_portable_research_test(PhysicalBrakeThermalReview)
+
+# Verified six-car original night/wet evidence ring with stable digests.
+add_latebrake_portable_research_test(PhysicalRaceWeatherEventJournal)
+# Time-integrated source-only racing engineer wet/night exposure analysis.
+add_latebrake_portable_research_test(PhysicalRaceWeatherInsight)
+
+# Genuine six-car wet driving source observations with true road projection,
+# measured friction, physical continuity and a fixed 96-frame trace ring.
+add_latebrake_portable_research_test(PhysicalWetLapTrace)
+# Time-weighted 16-sector source-only race engineer review for six cars.
+add_latebrake_portable_research_test(PhysicalWetLapRaceEngineer)
+# Independently witnessed route, full-vehicle asphalt sweep, and tire grip
+# evidence. Engine-neutral presentation/research only; not race authority.
+add_latebrake_portable_research_test(SixCarRouteContinuityAudit)
+add_latebrake_portable_research_test(WorldScaleSweptEnvelope)
+add_latebrake_portable_research_test(ObservedGripFusion)
+
+# Read-only source pace intervals and four reference sectors.
+add_latebrake_portable_research_test(WorldScaleVariantReferenceTiming)
+
+# Portable source-only car appearance, articulated meshes and OBJ previews.
+add_latebrake_portable_research_test(CircuitLightingPreview)
+add_latebrake_portable_research_test(FrontLampRig)
+add_latebrake_portable_research_test(GarageAppearance)
+add_latebrake_portable_research_test(GarageGalleryCursor)
+add_latebrake_portable_research_test(GarageShowroomPresentation)
+add_latebrake_portable_research_test(GarageVisualTransition)
+add_latebrake_portable_research_test(OriginalMeshBuildTelemetry)
+add_latebrake_portable_research_test(OriginalVehicleAnimatedWheels)
+add_latebrake_portable_research_test(OriginalVehicleObjPreview)
+add_latebrake_portable_research_test(OriginalVehicleRenderSections)
+add_latebrake_portable_research_test(OriginalVehicleTintMaterialPolicy)
+add_latebrake_portable_research_test(VehicleRearSignalRenderRig)
+add_latebrake_portable_research_test(VisualPlaytestReadout)
+add_executable(latebrake_original_obj_preview ../../Tools/OriginalVehicleObjPreview.cpp)
+target_include_directories(latebrake_original_obj_preview PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_original_obj_preview PRIVATE cxx_std_20)
+if(MSVC)
+    target_compile_options(latebrake_original_obj_preview PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_original_obj_preview PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+# Main integration: sequential garage purchase planning.
+add_latebrake_portable_research_test(GaragePurchasePlanner)
+
+# Main integration: adaptive original-vehicle showroom camera.
+add_latebrake_portable_research_test(OriginalVehicleShowroomCamera)
+
+# Cached signed reference clock with invertible source timing.
+add_latebrake_portable_research_test(WorldScaleVariantReferenceClock)
+
+# Real ordered gate timings, linked to production RaceProgress.
+add_executable(latebrake_measured_lap_split_reference_tests
+    MeasuredLapSplitReferenceTests.cpp
+    ../../Source/Latebrake/Private/Racing/RaceProgress.cpp)
+target_include_directories(latebrake_measured_lap_split_reference_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_measured_lap_split_reference_tests PRIVATE cxx_std_20)
+if(MSVC)
+    target_compile_options(latebrake_measured_lap_split_reference_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_measured_lap_split_reference_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME MeasuredLapSplitReference COMMAND latebrake_measured_lap_split_reference_tests)
+
+# Crease-aware render and OBJ shading frames.
+add_latebrake_portable_research_test(OriginalVehicleSurfaceShading)
+
+# Read-only garage/HUD/original mesh policies and real portable regressions.
+# These do not imply a UE5.8 cooked runtime, user input integration, or GPU QA.
+add_latebrake_portable_research_test(HudDetailTextFlow)
+add_latebrake_portable_research_test(HudInstrumentDriveBadge)
+add_latebrake_portable_research_test(HudMenuReadablePanel)
+add_latebrake_portable_research_test(NitroHudReadout)
+add_latebrake_portable_research_test(GarageEquipUi)
+add_latebrake_portable_research_test(GarageInputFocus)
+add_latebrake_portable_research_test(OriginalVehicleIndexedRender)
+add_latebrake_portable_research_test(OriginalVehicleRenderCache)
+add_latebrake_portable_research_test(ProfileSaveWriteGuard)
+add_latebrake_portable_research_test(BestLapGhostYawContinuity)
+add_latebrake_portable_research_test(RaceSessionCrossSystemSafety)
+# This integration test calls real non-inline race-clock functions.
+target_sources(latebrake_research_RaceSessionCrossSystemSafety PRIVATE
+    ../../Source/Latebrake/Private/Racing/RaceProgress.cpp)
+add_latebrake_portable_research_test(RivalPassGateRetry)
+add_latebrake_portable_research_test(HudIntegratedReadouts)
+add_latebrake_portable_research_test(HudIntegratedViewportSafety)
+
+# Windows top-down preview helpers are pure C++20 source; compile their
+# runtime policies on all platforms even when the Win32 EXE is not built.
+function(add_latebrake_preview_policy_test suffix)
+    add_latebrake_portable_research_test(${suffix})
+    target_include_directories("latebrake_research_${suffix}"
+        PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../Experiments/Win32Preview")
+endfunction()
+add_latebrake_preview_policy_test(PreviewDrivingCoach)
+add_latebrake_preview_policy_test(PreviewGarageBottomAction)
+add_latebrake_preview_policy_test(PreviewGaragePurchaseConsent)
+add_latebrake_preview_policy_test(PreviewGarageSelection)
+add_latebrake_preview_policy_test(PreviewGarageStyle)
+add_latebrake_preview_policy_test(PreviewKeyboardFocusGuard)
+add_latebrake_preview_policy_test(PreviewRaceTimeText)
+add_latebrake_preview_policy_test(PreviewSettingsPersistence)
+add_latebrake_preview_policy_test(PreviewViewportMath)
+
+# Six-car lifecycle, independent of native actor spawning.
+add_latebrake_portable_research_test(ExperimentalFleetAttempt)
+
+# Portable player control profiles, rebinding, calibration and accessibility.
+# Source-only policy and regression; no native device/UE qualification claim.
+add_latebrake_portable_research_test(AccessibilityAdversarial)
+add_latebrake_portable_research_test(AccessibilityAuditDiagnostics)
+add_latebrake_portable_research_test(AccessibilityAxisCalibration)
+add_latebrake_portable_research_test(AccessibilityBindingProfile)
+add_latebrake_portable_research_test(AccessibilityCaptureEditor)
+add_latebrake_portable_research_test(AccessibilityDeviceRuntime)
+add_latebrake_portable_research_test(AccessibilityPreferencesAssist)
+add_latebrake_portable_research_test(AccessibilityProfileCodec)
+add_latebrake_portable_research_test(AccessibilityRuntimeIntegration)
+
+# Extended accessibility/control-quality regression coverage.
+add_latebrake_portable_research_test(AccessibilityActionMetadata)
+add_latebrake_portable_research_test(AccessibilityContinuityPreview)
+add_latebrake_portable_research_test(AccessibilityHoldConfirmation)
+add_latebrake_portable_research_test(AccessibilityLongRunStress)
+add_latebrake_portable_research_test(AccessibilityPresetMenu)
+add_latebrake_portable_research_test(AccessibilityQuality)
+add_latebrake_portable_research_test(AccessibilityRecoveryStore)
+add_latebrake_portable_research_test(AccessibilityResetPlan)
+add_latebrake_portable_research_test(AccessibilityTouchAnnouncement)
+add_latebrake_portable_research_test(AccessibilityUsageReadiness)
+add_latebrake_portable_research_test(AccessibilityWizardArbitration)
+
+# Accessible presentation: redundant cues, captions, focus, HUD and motion safety.
+# Portable source policy only; no native rendering or certification claim.
+add_latebrake_portable_research_test(AccessibilityActionPrompt)
+add_latebrake_portable_research_test(AccessibilityColorContrast)
+add_latebrake_portable_research_test(AccessibilityFlashSafety)
+add_latebrake_portable_research_test(AccessibilityHudLayout)
+add_latebrake_portable_research_test(AccessibilityMenuFocus)
+add_latebrake_portable_research_test(AccessibilityMotionPresentation)
+add_latebrake_portable_research_test(AccessibilityOneHandOverlay)
+add_latebrake_portable_research_test(AccessibilityPresentationAudit)
+add_latebrake_portable_research_test(AccessibilityPresentationDiagnostics)
+add_latebrake_portable_research_test(AccessibilityPresentationEvidence)
+add_latebrake_portable_research_test(AccessibilityPresentationLongRun)
+add_latebrake_portable_research_test(AccessibilityPresentationRuntime)
+add_latebrake_portable_research_test(AccessibilityPromptHistory)
+add_latebrake_portable_research_test(AccessibilityRaceSnapshot)
+add_latebrake_portable_research_test(AccessibilityStatusText)
+add_latebrake_portable_research_test(AccessibilitySubtitlePresentation)
+add_latebrake_portable_research_test(AccessibilityVisualCue)
+
+# Read-only physical six-car telemetry review and replay evidence.
+# Extracted portable observer layer; no race authority or native UE claim.
+add_latebrake_portable_research_test(PhysicalRaceTelemetryCore)
+add_latebrake_portable_research_test(PhysicalRaceTelemetryHistory)
+add_latebrake_portable_research_test(PhysicalRaceIncidentPassPackOrder)
+add_latebrake_portable_research_test(PhysicalRaceHealthQualityPaceCoach)
+add_latebrake_portable_research_test(PhysicalRaceEvidenceReplay)
+add_latebrake_portable_research_test(PhysicalRaceSessionReview)
+add_latebrake_portable_research_test(PhysicalRaceTelemetryRegression)
+add_latebrake_portable_research_test(PhysicalRaceTelemetryLongRun)
+add_latebrake_portable_research_test(PhysicalRaceTelemetryBoundary)
+
+# Proven read-only portable driving-coach evidence models imported from the
+# unmerged experimental branch; no native game-play integration here.
+add_latebrake_portable_research_test(DrivingCoachInsights)
+add_latebrake_portable_research_test(DrivingCoachReview)
+add_latebrake_portable_research_test(DrivingCoachFocusAreas)
+add_latebrake_portable_research_test(DrivingCoachPracticeGoals)
+add_latebrake_portable_research_test(DrivingCoachSectorJournal)
+add_latebrake_portable_research_test(DrivingCoachSectorOverview)
+add_latebrake_portable_research_test(DrivingCoachSectorComparison)
+
+# Source-only bounded practice setup, experiment and gate-reference models.
+add_latebrake_portable_research_test(PracticeAttemptSeries)
+add_latebrake_portable_research_test(PracticeExperimentPlan)
+add_latebrake_portable_research_test(PracticeGateReference)
+add_latebrake_portable_research_test(PracticeLaunchPreview)
+add_latebrake_portable_research_test(PracticeSessionHistory)
+add_latebrake_portable_research_test(PracticeSetupAnalysisCache)
+add_latebrake_portable_research_test(PracticeSetupCatalogue)
+add_latebrake_portable_research_test(PracticeTrialSetup)
+
+# Bounded source-only career, Garage and menu planning models (no UE certification).
+add_latebrake_portable_research_test(CameraMotionPreference)
+add_latebrake_portable_research_test(CareerCatalogue)
+add_latebrake_portable_research_test(CareerEventCards)
+add_latebrake_portable_research_test(CareerMenuSelection)
+add_latebrake_portable_research_test(CareerRoadmap)
+add_latebrake_portable_research_test(GarageAppearanceGlyph)
+add_latebrake_portable_research_test(GarageAppearancePalette)
+add_latebrake_portable_research_test(GarageBudgetAdvisor)
+add_latebrake_portable_research_test(GarageLookEditHistory)
+add_latebrake_portable_research_test(GarageLookShareCode)
+add_latebrake_portable_research_test(GaragePaletteLegibility)
+add_latebrake_portable_research_test(GaragePaletteNavigation)
+add_latebrake_portable_research_test(GaragePointerArbitration)
+add_latebrake_portable_research_test(GaragePurchasePanel)
+add_latebrake_portable_research_test(GarageShowroomLane)
+add_latebrake_portable_research_test(GarageShowroomQuickView)
+add_latebrake_portable_research_test(GarageShowroomSchematic)
+add_latebrake_portable_research_test(GarageVehicleCards)
+add_latebrake_portable_research_test(HudButtonCaptionFit)
+add_latebrake_portable_research_test(HudScalePreference)
+add_latebrake_portable_research_test(HudTelemetryPriority)
+add_latebrake_portable_research_test(MainMenuDashboard)
+add_latebrake_portable_research_test(PracticeTrialPanel)
+add_latebrake_portable_research_test(QuickRaceChoicePanel)
+add_latebrake_portable_research_test(SettingsMenuPanel)
+
+# Offline read-only source motion, setup and frame geometry analysis.
+add_latebrake_portable_research_test(DriveCommandTrace)
+add_latebrake_portable_research_test(GhostSetupGuard)
+add_latebrake_portable_research_test(OriginalVehicleMaterialFinish)
+add_latebrake_portable_research_test(OriginalVehicleRoofStripe)
+add_latebrake_portable_research_test(PlanarFootprintSweep)
+add_latebrake_portable_research_test(PlayerLapMotionJournal)
+add_latebrake_portable_research_test(PlayerSectorMotionReview)
+add_latebrake_portable_research_test(WholeRaceLapHistory)
+
+
+# Source-only coach CSV integration: portable parser and historical stats agree.
+function(add_latebrake_coach_csv_regression suffix)
+    set(target "latebrake_coach_csv_${suffix}")
+    add_executable(${target} "${suffix}Tests.cpp"
+        ../../Source/Latebrake/Private/Racing/DrivingSessionStats.cpp)
+    target_include_directories(${target} PRIVATE ../../Source/Latebrake/Public)
+    target_compile_features(${target} PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /WX)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME "CoachCsv${suffix}" COMMAND ${target})
+endfunction()
+add_latebrake_coach_csv_regression(CoachCsvBatch)
+add_latebrake_coach_csv_regression(CoachCsvBatchPairs)
+add_latebrake_coach_csv_regression(CoachCsvComparison)
+add_latebrake_coach_csv_regression(CoachCsvPolicy)
+add_latebrake_coach_csv_regression(CoachCsvQuality)
+add_latebrake_coach_csv_regression(CoachCsvWindowAudit)
+add_latebrake_coach_csv_regression(DrivingCoachIntegrity)
+add_latebrake_coach_csv_regression(DrivingSessionCoachIntegration)
+
+add_executable(latebrake_coach_telemetry_inspector
+    ../../Tools/CoachTelemetry/CoachTelemetryInspector.cpp
+    ../../Source/Latebrake/Private/Racing/DrivingSessionStats.cpp)
+target_include_directories(latebrake_coach_telemetry_inspector PRIVATE
+    ../../Source/Latebrake/Public)
+target_compile_features(latebrake_coach_telemetry_inspector PRIVATE cxx_std_20)
+if(MSVC)
+    target_compile_options(latebrake_coach_telemetry_inspector PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_coach_telemetry_inspector PRIVATE
+        -Wall -Wextra -Wpedantic -Werror)
+endif()
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME CoachCsvInspectorIntegration COMMAND ${CMAKE_COMMAND} -E env
+        "LATEBRAKE_COACH_INSPECTOR=$<TARGET_FILE:latebrake_coach_telemetry_inspector>"
+        "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../Editor/CoachCsvCliIntegrationTests.py")
+endif()
+
+# Practice review objects inspect the real portable race state; no fake lap math.
+foreach(name IN ITEMS PracticeAttemptSeries PracticeExperimentPlan
+    PracticeGateReference PracticeLaunchPreview PracticeSessionHistory
+    PracticeSetupAnalysisCache PracticeSetupCatalogue PracticeTrialSetup)
+    target_sources(latebrake_research_${name} PRIVATE
+        ../../Source/Latebrake/Private/Racing/RaceProgress.cpp)
+endforeach()
+# Whole-race end-to-end receipt tests exercise the same non-header-only
+# current race clock; link production code rather than providing test stubs.
+target_sources(latebrake_research_WholeRaceLapHistory PRIVATE
+    ../../Source/Latebrake/Private/Racing/RaceProgress.cpp)
+
+# Standalone source-only fleet observation and presentation regression suites.
+# Native six-car runtime remains unmerged; these tests confer no race authority.
+add_latebrake_portable_research_test(ExperimentalFleetLiveRecovery)
+add_latebrake_portable_research_test(FleetDecisionJournal)
+add_latebrake_portable_research_test(FleetFrameAuthority)
+add_latebrake_portable_research_test(FleetGateTimingJournal)
+add_latebrake_portable_research_test(FleetGridPresentation)
+add_latebrake_portable_research_test(FleetHeadwayGovernor)
+add_latebrake_portable_research_test(FleetLineAim)
+add_latebrake_portable_research_test(FleetPaceReview)
+add_latebrake_portable_research_test(FleetPassingLane)
+add_latebrake_portable_research_test(FleetPlayerTraffic)
+add_latebrake_portable_research_test(FleetQueueDeferral)
+add_latebrake_portable_research_test(FleetRaceReview)
+add_latebrake_portable_research_test(FleetReplayCapture)
+add_latebrake_portable_research_test(FleetReplayPanel)
+add_latebrake_portable_research_test(FleetSlipstreamDraft)
+add_latebrake_portable_research_test(FleetStartupWatchdog)
+add_latebrake_portable_research_test(GarageCatalogCache)
+add_latebrake_portable_research_test(GarageComparisonPanel)
+add_latebrake_portable_research_test(GarageLookPresets)
+add_latebrake_portable_research_test(GarageUnlockRoutePanel)
+add_latebrake_portable_research_test(HudDriveCommandPanel)
+add_latebrake_portable_research_test(HudRaceRadar)
+add_latebrake_portable_research_test(HudRaceStatusPanel)
+add_latebrake_portable_research_test(LapMotionResultsPanel)
+add_latebrake_portable_research_test(PracticeGateResultsPanel)
+add_latebrake_portable_research_test(ProfileOverviewPanel)
+add_latebrake_portable_research_test(RaceResultsOverview)
+add_latebrake_portable_research_test(SectorMotionResultsPanel)
+target_sources(latebrake_research_RaceResultsOverview PRIVATE
+    ../../Source/Latebrake/Private/Racing/RaceProgress.cpp)
+
+# Non-shipping, source-only log analyzers. The fixtures are synthetic,
+# and their acceptance never counts as a native UE5.8/Win64 playtest.
+if(Python3_Interpreter_FOUND)
+    add_test(NAME OfflineFleetAuditParser COMMAND
+        "${Python3_EXECUTABLE}" -m unittest discover
+        -s "${CMAKE_CURRENT_SOURCE_DIR}/../Editor" -p "FleetAuditLogTests.py")
+    add_test(NAME OfflineSectorMotionAuditParser COMMAND
+        "${Python3_EXECUTABLE}" -m unittest discover
+        -s "${CMAKE_CURRENT_SOURCE_DIR}/../Editor" -p "SectorMotionAuditTests.py")
+endif()
+
+# Read-only source evidence models: no native driver or gameplay authority.
+add_latebrake_portable_research_test(RivalNearMerge)
+add_latebrake_portable_research_test(GateAwareRacePace)
+add_latebrake_portable_research_test(PitServiceJournal)
+add_latebrake_portable_research_test(TrackLimitsMotionAdmission)
+add_latebrake_portable_research_test(TrackLimitsSession)
+target_sources(latebrake_research_GateAwareRacePace PRIVATE
+    ../../Source/Latebrake/Private/Racing/RaceProgress.cpp)
+target_sources(latebrake_research_TrackLimitsSession PRIVATE
+    ../../Source/Latebrake/Private/Racing/RaceProgress.cpp)
+
+# Source-only original asphalt and arcade contact audit; no fake tire load.
+add_latebrake_portable_research_test(ArcadeSkidRoadGeometry)
+add_latebrake_portable_research_test(ArcadeSkidProbeObservation)
+add_latebrake_portable_research_test(ArcadeSkidGeometryIntegration)
+
+
+# Portable control/accessibility profile stack (engine-independent).
+add_latebrake_portable_research_test(InputControlProfileCore)
+add_latebrake_portable_research_test(InputAxisCalibration)
+add_latebrake_portable_research_test(InputProfileCodec)
+add_latebrake_portable_research_test(InputDeviceArbitration)
+add_latebrake_portable_research_test(InputPipelineAndRepeat)
+add_latebrake_portable_research_test(InputProfileEditing)
+add_latebrake_portable_research_test(InputControlStress)
+add_latebrake_portable_research_test(InputBindingCaptureFrame)
+add_latebrake_portable_research_test(InputProfileLibraryFocus)
+
+# Experimental engine-independent controls evidence research (no live input authority).
+add_latebrake_portable_research_test(ControlsAccessibilityPersistence)
+add_latebrake_portable_research_test(ControlsAllHeaders)
+add_latebrake_portable_research_test(ControlsBindingRebinding)
+add_latebrake_portable_research_test(ControlsCalibrationDevice)
+add_latebrake_portable_research_test(ControlsEvidenceBoundary)
+add_latebrake_portable_research_test(ControlsEvidenceFailover)
+add_latebrake_portable_research_test(ControlsEvidenceReplay)
+add_latebrake_portable_research_test(ControlsFoundation)
+add_latebrake_portable_research_test(ControlsLongRun)
+add_latebrake_portable_research_test(ControlsPersistence)
+add_latebrake_portable_research_test(ControlsReliabilityDiagnostics)
+add_latebrake_portable_research_test(ControlsRoutingSafety)
+add_latebrake_portable_research_test(ControlsSystemIntegration)
