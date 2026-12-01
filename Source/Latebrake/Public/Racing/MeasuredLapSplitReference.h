@@ -289,6 +289,8 @@ public:
         Begin(lapNumber<std::numeric_limits<int>::max()?lapNumber+1:0);
     }
 
+    // Read-only current accepted checkpoint prefix. Never advances race state.
+    const MeasuredLapTrace& CurrentTrace() const noexcept { return current_; }
     const MeasuredLapTrace& BestReference() const noexcept { return best_; }
     const MeasuredLapComparison& LastComparison() const noexcept { return last_; }
 
