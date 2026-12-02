@@ -75,6 +75,7 @@ public:
     void MenuActivate();
     bool IsMenuOpen() const { return Menu.IsOpen(); }
     latebrake::MenuPage GetMenuPage() const { return Menu.Current(); }
+    latebrake::MenuPage GetMainMenuDestination() const { return Menu.MainDestination(); }
     FString GetMenuPageTitle() const { return FString(UTF8_TO_TCHAR(Menu.Title())); }
     bool UsesMilesPerHour() const { return bMilesPerHour; }
     bool IsCareerRace() const { return bCareerRace; }

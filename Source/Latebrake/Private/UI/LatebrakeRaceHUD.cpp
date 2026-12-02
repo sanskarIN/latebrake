@@ -2,6 +2,8 @@
 
 #include "UI/HudLayout.h"
 #include "UI/HudInstrumentCluster.h"
+#include "UI/HudTimingRibbon.h"
+#include "UI/HudTouchPadPresentation.h"
 #include "UI/NitroHudReadout.h"
 #include "UI/RaceGateProgressGauge.h"
 #include "Garage/GarageCatalogView.h"
@@ -11,6 +13,10 @@
 #include "UI/HudVerticalPlan.h"
 #include "UI/HudTextBounds.h"
 #include "UI/HudMenuVerticalPlan.h"
+#include "UI/HudButtonCaptionFit.h"
+#include "UI/MenuActionPresentation.h"
+#include "UI/HudMainDestinationGrid.h"
+#include "UI/HudGarageOverview.h"
 #include "Racing/FinishedRaceInsights.h"
 #include "Racing/RecentLapReview.h"
 #include "Racing/RecentLapPaceStatistics.h"
@@ -237,6 +243,45 @@ void ALatebrakeRaceHUD::DrawHUD()
         bool bMenuOverflow = false;
         const FLinearColor White(0.96f, 0.97f, 1.f);
         const FLinearColor Gold(1.f, 0.73f, 0.17f);
+        auto MenuPresentation = latebrake::DescribeMenuPage(Mode->GetMenuPage());
+        const auto MainDestination = Mode->GetMainMenuDestination();
+        const auto* MainCard = latebrake::FindMainDestinationCard(MainDestination);
+        if (MainCard)
+        {
+            MenuPresentation.Primary = MainCard->Open;
+            MenuPresentation.DesktopHint = "N / DPAD RIGHT: CHOOSE | ENTER: OPEN";
+            MenuPresentation.TouchHint = "BROWSE: CHOOSE | ACTION: OPEN";
+        }
+
+        // Both pointer and touch surfaces use the same font measurement
+        // policy. The caption stays inside its original hit rectangle;
+        // presentation cannot change navigation or game-mode authority.
+        const auto DrawMenuCaption = [&](latebrake::DesktopMenuMouseRect Bounds,
+                                         latebrake::MenuActionCaption Caption,
+                                         const FLinearColor& Color, float PreferredScale)
+        {
+            UFont* Font = GEngine->GetSmallFont();
+            if (!Font || Caption.Full[0] == '\0') return;
+            const FString Full(UTF8_TO_TCHAR(Caption.Full));
+            const FString Short(UTF8_TO_TCHAR(Caption.Compact));
+            const auto Fit = latebrake::FitHudButtonCaption(
+                Bounds, PreferredScale, std::min(8.0, Bounds.Width * 0.10),
+                std::min(4.0, Bounds.Height * 0.12), 0.0,
+                !Short.IsEmpty() && Short != Full,
+                [&](bool bShort, double Scale) -> latebrake::HudCaptionExtent
+                {
+                    float W = 0.f, H = 0.f;
+                    GetTextSize(bShort ? Short : Full, W, H, Font,
+                        static_cast<float>(Scale));
+                    return {static_cast<double>(W), static_cast<double>(H)};
+                });
+            if (Fit.Valid)
+            {
+                DrawText(Fit.ShortCaption ? Short : Full, Color,
+                    static_cast<float>(Fit.X), static_cast<float>(Fit.Y),
+                    Font, static_cast<float>(Fit.Scale));
+            }
+        };
 
         // Build the logical page first. The former unbounded MenuLine
         // simply discarded overflow, including essential Results details.
@@ -265,8 +310,11 @@ void ALatebrakeRaceHUD::DrawHUD()
                     Y += 28.f * UIScale;
                 }
             };
-            DrawPinned(FString::Printf(TEXT("LATEBRAKE / %s"),
-                *Mode->GetMenuPageTitle()), true);
+            DrawPinned(bTouchHUD && MenuPresentation.Ordinal > 0
+                ? FString::Printf(TEXT("%s | %d/%d"), *Mode->GetMenuPageTitle(),
+                    MenuPresentation.Ordinal, latebrake::VisibleMenuPageCount)
+                : FString::Printf(TEXT("LATEBRAKE / %s"),
+                    *Mode->GetMenuPageTitle()), true);
             if (Mode->GetMenuPage() == latebrake::MenuPage::Garage)
             {
                 // The detail pager can be several screens deep. Purchase
@@ -277,10 +325,15 @@ void ALatebrakeRaceHUD::DrawHUD()
             }
             else
             {
-                DrawPinned(bTouchHUD
-                    ? TEXT("UP/DOWN DETAILS | NEXT MENU | SELECT")
-                    : TEXT("TAB CLOSE | PAGE UP/DOWN MENU | UP/DOWN DETAILS | ENTER"),
-                    false);
+                // Primary intent comes first so a narrow HUD truncates
+                // secondary shortcuts rather than hiding the action.
+                const char* RawHint = bTouchHUD
+                    ? MenuPresentation.TouchHint : MenuPresentation.DesktopHint;
+                FString Hint(UTF8_TO_TCHAR(RawHint));
+                Hint += bTouchHUD
+                    ? TEXT(" | NEXT MENU | UP/DOWN DETAILS | CLOSE")
+                    : TEXT(" | PGUP/PGDN MENU | UP/DOWN DETAILS | TAB CLOSE");
+                DrawPinned(Hint, false);
             }
         }
         if (!Mode->IsCircuitReadyForGameplay())
@@ -298,8 +351,76 @@ void ALatebrakeRaceHUD::DrawHUD()
         switch (Mode->GetMenuPage())
         {
         case latebrake::MenuPage::Main:
-            MenuLine(TEXT("Offline racing. Select to open Quick Race."));
+        {
+            // Cards are presentation-only. Browse changes focus; the
+            // existing activation command opens the focused destination.
+            bool bGridDrawn = false;
+            const auto Grid = latebrake::CalculateMainDestinationGrid(
+                static_cast<double>(Canvas->SizeX), static_cast<double>(Canvas->SizeY),
+                X, Y, SafeTextWidth, 28.0 * Layout.Scale, Layout.Scale,
+                MenuPlan.Valid ? MenuPlan.MaxDetailsRows - DrawnMenuRows : 0,
+                MenuPlan.OverflowNoticeY, bTouchHUD, Layout.Compact);
+            UFont* GridFont = GEngine->GetSmallFont();
+            // Never draw the optional dashboard ahead of an existing
+            // readiness warning. Small and touch windows retain text.
+            if (Grid.Valid && GridFont && MainCard && MenuDetails.Num() == 0 &&
+                !Mode->IsFocusLossGuardActive())
+            {
+                const auto Measure = [&](std::size_t Index, bool bDescription,
+                                         double TextScale) -> latebrake::HudTimingExtent
+                {
+                    const auto& Card = latebrake::MainDestinationCards[Index];
+                    const FString Text(UTF8_TO_TCHAR(bDescription ? Card.Description : Card.Title));
+                    float W = 0.f, H = 0.f;
+                    GetTextSize(Text, W, H, GridFont, static_cast<float>(TextScale));
+                    return {static_cast<double>(W), static_cast<double>(H)};
+                };
+                const auto TextPlan = latebrake::MeasureMainDestinationGrid(Grid, Layout.Scale, Measure);
+                if (TextPlan.Valid)
+                {
+                    const auto Paint = [&](const latebrake::HudTimingRect& R, const FLinearColor& Color)
+                    {
+                        DrawRect(Color, static_cast<float>(R.X), static_cast<float>(R.Y),
+                            static_cast<float>(R.Width), static_cast<float>(R.Height));
+                    };
+                    for (std::size_t Index = 0; Index < Grid.Tiles.size(); ++Index)
+                    {
+                        const auto& Tile = Grid.Tiles[Index];
+                        const auto& Card = latebrake::MainDestinationCards[Index];
+                        const bool bFocused = Card.Page == MainDestination;
+                        Paint(Tile.Background, bFocused ? FLinearColor(0.27f, 0.20f, 0.09f, 0.96f)
+                            : FLinearColor(0.045f, 0.08f, 0.13f, 0.92f));
+                        if (bFocused) Paint(Tile.FocusRail, Gold);
+                        const auto& Title = TextPlan.Titles[Index];
+                        const auto& Description = TextPlan.Descriptions[Index];
+                        DrawText(FString(UTF8_TO_TCHAR(Card.Title)), bFocused ? Gold : White,
+                            static_cast<float>(Title.X), static_cast<float>(Title.Y), GridFont,
+                            static_cast<float>(Title.Scale));
+                        DrawText(FString(UTF8_TO_TCHAR(Card.Description)), FLinearColor(0.80f, 0.86f, 0.92f),
+                            static_cast<float>(Description.X), static_cast<float>(Description.Y),
+                            GridFont, static_cast<float>(Description.Scale));
+                    }
+                    DrawnMenuRows += Grid.ReservedRows;
+                    Y = static_cast<float>(Grid.NextY);
+                    bGridDrawn = true;
+                }
+            }
+            if (MainCard)
+            {
+                // Name the focus first in both layouts, independently of
+                // color or the presence of a pointer device.
+                MenuLine(FString::Printf(TEXT("SELECTED: %s"), UTF8_TO_TCHAR(MainCard->Title)), true);
+                if (!bGridDrawn) MenuLine(FString(UTF8_TO_TCHAR(MainCard->Description)));
+            }
+            if (!bGridDrawn)
+            {
+                for (const auto& Card : latebrake::MainDestinationCards)
+                    MenuLine(FString(UTF8_TO_TCHAR(Card.Title)));
+            }
+            MenuLine(bTouchHUD ? TEXT("BROWSE chooses; ACTION opens")
+                : TEXT("N / DPAD RIGHT chooses; ENTER / Y opens"), true);
             break;
+        }
         case latebrake::MenuPage::QuickRace:
             if (Mode->GetQuickRaceSoloTimeAttackSelection())
             {
@@ -341,6 +462,89 @@ void ALatebrakeRaceHUD::DrawHUD()
             // every row stays accessible on short desktop/Android screens.
             const latebrake::GarageCatalogView Catalog =
                 latebrake::BuildGarageCatalogView(Mode->GetGarageSnapshot());
+            // Add an optional six-car visual overview without removing
+            // any existing purchase feedback, route budgets or details.
+            const auto GarageOverview = latebrake::ReadGarageOverview(Mode->GetGarageSnapshot());
+            const auto GarageGrid = latebrake::CalculateGarageOverviewLayout(
+                static_cast<double>(Canvas->SizeX), static_cast<double>(Canvas->SizeY),
+                X, Y, SafeTextWidth, 28.0 * Layout.Scale, Layout.Scale,
+                MenuPlan.Valid ? MenuPlan.MaxDetailsRows - DrawnMenuRows : 0,
+                MenuPlan.OverflowNoticeY, bTouchHUD, Layout.Compact);
+            UFont* GarageGridFont = GEngine->GetSmallFont();
+            if (GarageGrid.Valid && GarageOverview.Valid && GarageGridFont &&
+                MenuDetails.Num() == 0 && !Mode->IsFocusLossGuardActive())
+            {
+                std::array<std::array<FString, 3>, latebrake::VehicleCount> Labels{};
+                std::array<latebrake::GarageOverviewSchematic, latebrake::VehicleCount> Schematics{};
+                bool bAllSchematicsValid = true;
+                for (std::size_t Index = 0; Index < GarageOverview.Cars.size(); ++Index)
+                {
+                    const auto& Card = GarageOverview.Cars[Index];
+                    auto& Text = Labels[Index];
+                    Text[0] = FString::Printf(TEXT("%d | %s"), Card.Id + 1, UTF8_TO_TCHAR(Card.Name));
+                    Text[1] = FString(UTF8_TO_TCHAR(latebrake::GarageOverviewStatusText(Card.Status)));
+                    switch (Card.Status)
+                    {
+                    case latebrake::GarageOverviewStatus::Equipped:
+                        Text[2] = TEXT("CURRENT CAR"); break;
+                    case latebrake::GarageOverviewStatus::Owned:
+                        Text[2] = FString::Printf(TEXT("CTRL+%d: EQUIP"), Card.Id + 1); break;
+                    case latebrake::GarageOverviewStatus::NextAffordable:
+                        Text[2] = FString::Printf(TEXT("%d CR | Q PREVIEW"), Card.NextOfferCost); break;
+                    case latebrake::GarageOverviewStatus::NextNeedsCredits:
+                        Text[2] = FString::Printf(TEXT("NEED %d CR"), Card.NextOfferShort); break;
+                    default:
+                        Text[2] = TEXT("EARLIER CARS FIRST"); break;
+                    }
+                    Schematics[Index] = latebrake::BuildGarageOverviewSchematic(
+                        GarageGrid.Tiles[Index].Schematic, Card.CabinLength, Card.CabinHeight);
+                    bAllSchematicsValid = bAllSchematicsValid && Schematics[Index].Valid;
+                }
+                const auto TextPlan = latebrake::MeasureGarageOverview(GarageGrid, Layout.Scale,
+                    [&](std::size_t Index, std::size_t Field, double TextScale) -> latebrake::HudTimingExtent
+                    {
+                        float W = 0.f, H = 0.f;
+                        GetTextSize(Labels[Index][Field], W, H, GarageGridFont, static_cast<float>(TextScale));
+                        return {static_cast<double>(W), static_cast<double>(H)};
+                    });
+                // All-or-nothing: preserve the original catalogue if even
+                // one card or label cannot fit the actual protected lane.
+                if (TextPlan.Valid && bAllSchematicsValid)
+                {
+                    const auto Paint = [&](const latebrake::HudTimingRect& R, const FLinearColor& Color)
+                    {
+                        DrawRect(Color, static_cast<float>(R.X), static_cast<float>(R.Y),
+                            static_cast<float>(R.Width), static_cast<float>(R.Height));
+                    };
+                    for (std::size_t Index = 0; Index < GarageGrid.Tiles.size(); ++Index)
+                    {
+                        const auto& Tile = GarageGrid.Tiles[Index];
+                        const auto& Card = GarageOverview.Cars[Index];
+                        const auto& Shape = Schematics[Index];
+                        const bool bEquipped = Card.Status == latebrake::GarageOverviewStatus::Equipped;
+                        const bool bOwned = Card.Status == latebrake::GarageOverviewStatus::Owned || bEquipped;
+                        const bool bOffer = Card.Status == latebrake::GarageOverviewStatus::NextAffordable;
+                        const FLinearColor CarInk = bEquipped ? Gold : bOwned
+                            ? FLinearColor(0.72f, 0.82f, 0.92f) : FLinearColor(0.36f, 0.44f, 0.54f);
+                        Paint(Tile.Background, bEquipped ? FLinearColor(0.27f, 0.20f, 0.09f, 0.95f)
+                            : FLinearColor(0.045f, 0.08f, 0.13f, 0.93f));
+                        if (bEquipped || bOffer) Paint(Tile.Rail, Gold);
+                        // Neutral profile drawings, not the car's live paint or mesh.
+                        Paint(Shape.Cabin, CarInk); Paint(Shape.Body, CarInk);
+                        Paint(Shape.FrontWheel, FLinearColor(0.015f, 0.02f, 0.03f));
+                        Paint(Shape.RearWheel, FLinearColor(0.015f, 0.02f, 0.03f));
+                        for (std::size_t Field = 0; Field < Labels[Index].size(); ++Field)
+                        {
+                            const auto& Place = TextPlan.Fields[Index][Field];
+                            DrawText(Labels[Index][Field], Field == 1 && (bEquipped || bOffer) ? Gold : White,
+                                static_cast<float>(Place.X), static_cast<float>(Place.Y), GarageGridFont,
+                                static_cast<float>(Place.Scale));
+                        }
+                    }
+                    DrawnMenuRows += GarageGrid.ReservedRows;
+                    Y = static_cast<float>(GarageGrid.NextY);
+                }
+            }
             MenuLine(FString::Printf(
                 TEXT("GARAGE CAR %d/%d | OWNED %d/%d | %d CR"),
                 Catalog.SelectedVehicle + 1, latebrake::VehicleCount,
@@ -934,13 +1138,18 @@ void ALatebrakeRaceHUD::DrawHUD()
                 const bool Enabled =
                     latebrake::DesktopMenuMouseActionEnabled(
                         Button.Action, MenuAvailability);
-                const bool Selected = Enabled && Button.Action ==
+                const bool Primary = Button.Action ==
                     latebrake::DesktopMenuMouseAction::Activate;
-                const bool Hover = Enabled && Button.Action == Hovered;
+                // Profile is read-only. Its existing no-op input remains
+                // unchanged, but the renderer must not promise an action.
+                const bool Actionable = Enabled &&
+                    (!Primary || MenuPresentation.HasPrimaryAction);
+                const bool Selected = Actionable && Primary;
+                const bool Hover = Actionable && Button.Action == Hovered;
                 // Disabled detail controls stay visible, with readable
                 // labels but no hover highlight or live hit target.
                 const FLinearColor DisabledLabel(0.62f, 0.68f, 0.75f);
-                DrawRect(!Enabled
+                DrawRect(!Actionable
                     ? FLinearColor(0.07f, 0.10f, 0.14f, 0.84f)
                     : Hover
                         ? FLinearColor(0.42f, 0.30f, 0.10f, 0.95f)
@@ -948,30 +1157,28 @@ void ALatebrakeRaceHUD::DrawHUD()
                             ? FLinearColor(0.27f, 0.20f, 0.09f, 0.9f)
                             : FLinearColor(0.08f, 0.13f, 0.20f, 0.9f)),
                     BX, BY, BW, BH);
-                DrawRect(!Enabled ? DisabledLabel :
+                DrawRect(!Actionable ? DisabledLabel :
                     Selected ? Gold : White, BX, BY,
                     3.f * UIScale, BH);
-                const TCHAR* Caption = TEXT("CLOSE");
+                latebrake::MenuActionCaption Caption{};
                 switch (Button.Action)
                 {
                 case latebrake::DesktopMenuMouseAction::PreviousPage:
-                    Caption = TEXT("PREV PAGE"); break;
+                    Caption = latebrake::PreviousMenuCaption; break;
                 case latebrake::DesktopMenuMouseAction::NextPage:
-                    Caption = TEXT("NEXT PAGE"); break;
+                    Caption = latebrake::NextMenuCaption; break;
                 case latebrake::DesktopMenuMouseAction::DetailsUp:
-                    Caption = TEXT("DETAIL UP"); break;
+                    Caption = latebrake::PreviousDetailCaption; break;
                 case latebrake::DesktopMenuMouseAction::DetailsDown:
-                    Caption = TEXT("DETAIL DOWN"); break;
+                    Caption = latebrake::NextDetailCaption; break;
                 case latebrake::DesktopMenuMouseAction::Activate:
-                    Caption = TEXT("SELECT"); break;
+                    Caption = MenuPresentation.Primary; break;
                 case latebrake::DesktopMenuMouseAction::Close:
-                    Caption = TEXT("CLOSE"); break;
+                    Caption = latebrake::CloseMenuCaption; break;
                 default: break;
                 }
-                DrawText(FString(Caption), !Enabled ? DisabledLabel :
-                    Selected ? Gold : White,
-                    BX + 10.f * UIScale, BY + 12.f * UIScale,
-                    GEngine->GetSmallFont(), 0.82f * UIScale);
+                DrawMenuCaption(Button.Bounds, Caption, !Actionable ? DisabledLabel :
+                    Selected ? Gold : White, 0.82f * UIScale);
             }
         }
 
@@ -996,21 +1203,28 @@ void ALatebrakeRaceHUD::DrawHUD()
         if (Pads.Valid)
         {
             const auto DrawMenuPad = [&](const latebrake::TouchRect& Rect,
-                                         const TCHAR* Label)
+                                         latebrake::MenuActionCaption Caption,
+                                         bool Primary = false, bool Informational = false)
             {
-                DrawRect(FLinearColor(0.15f, 0.23f, 0.32f, 0.65f),
-                    static_cast<float>(Rect.X), static_cast<float>(Rect.Y),
-                    static_cast<float>(Rect.Width), static_cast<float>(Rect.Height));
-                DrawText(FString(Label), Gold, static_cast<float>(Rect.X + 5.0),
-                    static_cast<float>(Rect.Y + 4.0),
-                    GEngine->GetSmallFont(), UIScale);
+                const FLinearColor Background = Informational
+                    ? FLinearColor(0.07f, 0.10f, 0.14f, 0.84f)
+                    : Primary ? FLinearColor(0.27f, 0.20f, 0.09f, 0.9f)
+                              : FLinearColor(0.15f, 0.23f, 0.32f, 0.85f);
+                DrawRect(Background, static_cast<float>(Rect.X),
+                    static_cast<float>(Rect.Y), static_cast<float>(Rect.Width),
+                    static_cast<float>(Rect.Height));
+                const FLinearColor Color = Informational
+                    ? FLinearColor(0.62f, 0.68f, 0.75f) : Primary ? Gold : White;
+                DrawMenuCaption({Rect.X, Rect.Y, Rect.Width, Rect.Height},
+                    Caption, Color, UIScale);
             };
-            DrawMenuPad(Pads.Restart, TEXT("UP"));
-            DrawMenuPad(Pads.Recover, TEXT("DOWN"));
-            DrawMenuPad(Pads.CareerNext, TEXT("NEXT"));
-            DrawMenuPad(Pads.CareerStart, TEXT("SELECT"));
-            DrawMenuPad(Pads.MenuBrowse, TEXT("BROWSE"));
-            DrawMenuPad(Pads.Pause, TEXT("CLOSE"));
+            DrawMenuPad(Pads.Restart, latebrake::PreviousDetailCaption);
+            DrawMenuPad(Pads.Recover, latebrake::NextDetailCaption);
+            DrawMenuPad(Pads.CareerNext, latebrake::NextMenuCaption);
+            DrawMenuPad(Pads.CareerStart, MenuPresentation.Primary,
+                MenuPresentation.HasPrimaryAction, !MenuPresentation.HasPrimaryAction);
+            DrawMenuPad(Pads.MenuBrowse, latebrake::BrowseMenuCaption);
+            DrawMenuPad(Pads.Pause, latebrake::CloseMenuCaption);
         }
 #endif
         // Menu navigation must not retain an old driving-direction alert.
@@ -1058,10 +1272,10 @@ void ALatebrakeRaceHUD::DrawHUD()
     };
 
     const bool bTimeAttack = Mode->GetSelectedEvent() == latebrake::EventKind::TimeAttack;
-    const int32 DisplayLap = FMath::Min(Race.GetCompletedLaps() + 1, Race.GetRequiredLaps());
-    const double Elapsed = FMath::Clamp(Race.GetElapsedSeconds(), 0.0, 3599999.0);
-    const int32 Minutes = FMath::FloorToInt(Elapsed / 60.0);
-    const double Seconds = Elapsed - static_cast<double>(Minutes) * 60.0;
+    const auto TimingClock = latebrake::ReadHudTimingClock(Race.GetElapsedSeconds());
+    const auto TimingProgress = latebrake::ReadHudTimingProgress(
+        Race.GetCompletedLaps(), Race.GetRequiredLaps(), Race.GetNextCheckpoint(),
+        Race.GetCheckpointCount(), Race.IsFinished());
 
     Line(bCompact ? TEXT("LATEBRAKE") : TEXT("LATEBRAKE  /  RACE BEYOND LIMITS"),
         Accent, true);
@@ -1151,14 +1365,88 @@ void ALatebrakeRaceHUD::DrawHUD()
 
     // Always prioritize authoritative lap/next gate and race clock above
     // optional proximity, wayfinding and driving telemetry on small phones.
-    Line(bTouchHUD
-        ? FString::Printf(TEXT("L%d/%d G%d/%d"),
-            DisplayLap, Race.GetRequiredLaps(),
-            Race.GetNextCheckpoint() + 1, Race.GetCheckpointCount())
-        : FString::Printf(TEXT("LAP  %d / %d  |  GATE  %d / %d"),
-            DisplayLap, Race.GetRequiredLaps(),
-            Race.GetNextCheckpoint() + 1, Race.GetCheckpointCount()), Primary);
-    Line(FString::Printf(TEXT("TIME  %02d:%05.2f"), Minutes, Seconds), Accent, true);
+    // On desktop, replace (never add to) their two existing rows with a
+    // high-contrast timing ribbon. Every complete number must fit first.
+    bool bTimingRibbonDrawn = false;
+    const auto TimingRibbon = latebrake::CalculateHudTimingRibbon(
+        static_cast<double>(Canvas->SizeX), static_cast<double>(Canvas->SizeY),
+        Left, Y, SafeTextWidth, Step, Scale,
+        VerticalPlan.Valid ? VerticalPlan.MaxTelemetryLines - DrawnTelemetryLines : 0,
+        VerticalPlan.SaveWarningY, bCompact, bTouchHUD,
+        Mode->IsCircuitReadyForGameplay() && Mode->IsRestartPlacementReady() &&
+        Mode->HasLocalPlayerDriver() && Mode->IsRaceStartGreen() &&
+        !Mode->IsFocusLossGuardActive() && !Mode->IsManualRacePauseActive() &&
+        !UGameplayStatics::IsGamePaused(this) && !Race.IsFinished());
+    if (TimingRibbon.Valid && TimingClock.Valid && TimingProgress.Valid &&
+        !TimingProgress.Finished)
+    {
+        UFont* TimingFont = GEngine->GetSmallFont();
+        if (TimingFont)
+        {
+            const std::array<FString, latebrake::HudTimingTileCount> Labels{
+                FString(TEXT("LAP")), FString(TEXT("NEXT GATE")), FString(TEXT("RACE TIME"))};
+            const std::array<FString, latebrake::HudTimingTileCount> Values{
+                FString::Printf(TEXT("%d / %d"), TimingProgress.Lap, TimingProgress.Laps),
+                FString::Printf(TEXT("%d / %d"), TimingProgress.NextGate, TimingProgress.Gates),
+                FString::Printf(TEXT("%02d:%02d.%02d"), TimingClock.Minutes,
+                    TimingClock.Seconds, TimingClock.Hundredths)};
+            const auto TextPlan = latebrake::MeasureHudTimingRibbon(TimingRibbon, Scale,
+                [&](std::size_t Index, bool bValue, double TextScale) -> latebrake::HudTimingExtent
+                {
+                    float Width = 0.f, Height = 0.f;
+                    GetTextSize(bValue ? Values[Index] : Labels[Index], Width, Height,
+                        TimingFont, static_cast<float>(TextScale));
+                    return {static_cast<double>(Width), static_cast<double>(Height)};
+                });
+            if (TextPlan.Valid)
+            {
+                const FLinearColor TimingBackground(0.025f, 0.046f, 0.075f, 0.93f);
+                const FLinearColor TimingLabel(0.78f, 0.84f, 0.91f, 1.f);
+                for (std::size_t Index = 0; Index < TimingRibbon.Tiles.size(); ++Index)
+                {
+                    const auto& Bounds = TimingRibbon.Tiles[Index].Background;
+                    const auto& Label = TextPlan.Labels[Index];
+                    const auto& Value = TextPlan.Values[Index];
+                    DrawRect(TimingBackground, static_cast<float>(Bounds.X),
+                        static_cast<float>(Bounds.Y), static_cast<float>(Bounds.Width),
+                        static_cast<float>(Bounds.Height));
+                    DrawText(Labels[Index], TimingLabel, static_cast<float>(Label.X),
+                        static_cast<float>(Label.Y), TimingFont, static_cast<float>(Label.Scale));
+                    DrawText(Values[Index], Index == 2 ? Accent : Primary,
+                        static_cast<float>(Value.X), static_cast<float>(Value.Y),
+                        TimingFont, static_cast<float>(Value.Scale));
+                }
+                DrawnTelemetryLines += TimingRibbon.ReservedRows;
+                Y = static_cast<float>(TimingRibbon.NextY);
+                bTimingRibbonDrawn = true;
+            }
+        }
+    }
+    if (!bTimingRibbonDrawn)
+    {
+        if (!TimingProgress.Valid)
+        {
+            Line(TEXT("LAP / GATE UNAVAILABLE"), Accent);
+        }
+        else if (TimingProgress.Finished)
+        {
+            Line(FString::Printf(TEXT("LAPS %d/%d | ALL GATES COMPLETE"),
+                TimingProgress.Lap, TimingProgress.Laps), Primary);
+        }
+        else
+        {
+            Line(bTouchHUD
+                ? FString::Printf(TEXT("L%d/%d G%d/%d"), TimingProgress.Lap,
+                    TimingProgress.Laps, TimingProgress.NextGate, TimingProgress.Gates)
+                : FString::Printf(TEXT("LAP  %d / %d  |  GATE  %d / %d"),
+                    TimingProgress.Lap, TimingProgress.Laps,
+                    TimingProgress.NextGate, TimingProgress.Gates), Primary);
+        }
+        Line(TimingClock.Valid
+            ? FString::Printf(TEXT("TIME  %02d:%02d.%02d"), TimingClock.Minutes,
+                TimingClock.Seconds, TimingClock.Hundredths)
+            : FString(TEXT("TIME UNAVAILABLE")), Accent, true);
+    }
     // Optional, clearly ESTIMATED automatic gearbox telemetry on desktop.
     // Preserve gate/time rows and mobile touch controls as first priority.
     if (!bCompact && !bTouchHUD &&
@@ -2252,24 +2540,53 @@ void ALatebrakeRaceHUD::DrawHUD()
     {
         const float LabelScale = FMath::Max(0.9f, Scale);
         const auto DrawPad = [&](const latebrake::TouchRect& Rect,
-                                 const TCHAR* Label, bool bPressed)
+                                 const TCHAR* Label, bool bPressed,
+                                 const TCHAR* CompactLabel = nullptr)
         {
-            DrawRect(bPressed
-                ? FLinearColor(0.97f, 0.68f, 0.16f, 0.65f)
-                : FLinearColor(0.11f, 0.18f, 0.25f, 0.52f),
-                static_cast<float>(Rect.X), static_cast<float>(Rect.Y),
-                static_cast<float>(Rect.Width), static_cast<float>(Rect.Height));
-            DrawText(FString(Label), Primary,
-                static_cast<float>(Rect.X + Rect.Width * 0.18),
-                static_cast<float>(Rect.Y + Rect.Height * 0.35),
-                GEngine->GetSmallFont(), LabelScale);
+            const auto Pad = latebrake::CalculateHudTouchPadPresentation(
+                static_cast<double>(Canvas->SizeX), static_cast<double>(Canvas->SizeY),
+                {Rect.X, Rect.Y, Rect.Width, Rect.Height}, bPressed);
+            if (!Pad.Valid) return;
+            const auto DrawPadRect = [&](const latebrake::HudTimingRect& Bounds,
+                                         const FLinearColor& Color)
+            {
+                DrawRect(Color, static_cast<float>(Bounds.X), static_cast<float>(Bounds.Y),
+                    static_cast<float>(Bounds.Width), static_cast<float>(Bounds.Height));
+            };
+            const FLinearColor PressedInk(0.045f, 0.061f, 0.084f, 1.f);
+            DrawPadRect(Pad.Background, Pad.Pressed
+                ? FLinearColor(0.98f, 0.72f, 0.24f, 0.96f)
+                : FLinearColor(0.06f, 0.10f, 0.16f, 0.90f));
+            // Shape as well as color acknowledges an existing held input.
+            // The caption and the hit rectangle do not move on a press.
+            if (Pad.Pressed) DrawPadRect(Pad.PressRail, PressedInk);
+            UFont* Font = GEngine->GetSmallFont();
+            if (!Font || !Label) return;
+            const FString Full(Label);
+            const FString Compact(CompactLabel ? CompactLabel : TEXT(""));
+            const auto Caption = latebrake::FitHudTouchPadCaption(
+                Pad, LabelScale, !Compact.IsEmpty() && Compact != Full,
+                [&](bool bCompactCaption, double TextScale) -> latebrake::HudTimingExtent
+                {
+                    float W = 0.f, H = 0.f;
+                    GetTextSize(bCompactCaption ? Compact : Full, W, H,
+                        Font, static_cast<float>(TextScale));
+                    return {static_cast<double>(W), static_cast<double>(H)};
+                });
+            if (Caption.Valid)
+            {
+                const auto& Place = Caption.Placement;
+                DrawText(Caption.Compact ? Compact : Full, Pad.Pressed ? PressedInk : Primary,
+                    static_cast<float>(Place.X), static_cast<float>(Place.Y), Font,
+                    static_cast<float>(Place.Scale));
+            }
         };
         DrawPad(Pads.Steering, TEXT("STEER"), Car->IsTouchSteeringActive());
         DrawPad(Pads.Throttle, TEXT("GAS"), Car->IsTouchThrottleActive());
         DrawPad(Pads.Brake, TEXT("BRAKE"), Car->IsTouchBrakeActive());
         DrawPad(Pads.Pause, TEXT("PAUSE"),
             UGameplayStatics::IsGamePaused(this) || Mode->IsManualRacePauseActive());
-        DrawPad(Pads.Restart, TEXT("RESTART"), false);
+        DrawPad(Pads.Restart, TEXT("RESTART"), false, TEXT("RETRY"));
         DrawPad(Pads.Recover, TEXT("RECOVER"), false);
         // The screen and touch dispatcher use the exact same geometry.
         // Visibility is run-local; no official records or timing change.

@@ -1601,7 +1601,9 @@ void ALatebrakeRaceGameMode::MenuActivate()
     const latebrake::MenuPage Page = Menu.Current();
     if (Page == latebrake::MenuPage::Main)
     {
-        Menu.Open(latebrake::MenuPage::QuickRace);
+        // Opening a destination is navigation only. A second explicit
+        // activation on that page retains the existing gameplay authority.
+        Menu.Open(Menu.MainDestination());
     }
     else if (Page == latebrake::MenuPage::QuickRace)
     {
@@ -1716,6 +1718,9 @@ FString ALatebrakeRaceGameMode::GetCareerEventName() const
 
 void ALatebrakeRaceGameMode::CycleCareerEvent()
 {
+    // Main-menu browsing changes only its destination focus, not a
+    // career event or active race. The same existing device bindings apply.
+    if (Menu.BrowseMainDestination()) return;
     // Reuse the existing Browse control across keyboard, gamepad and touch.
     // Changing a pending tier never touches the AI in the *active* race,
     // allowing a player to preview choices safely while the menu is open.

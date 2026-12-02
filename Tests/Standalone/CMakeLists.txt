@@ -3,6 +3,36 @@ project(LatebrakePortableTests LANGUAGES CXX)
 
 enable_testing()
 
+add_executable(latebrake_garage_overview_tests HudGarageOverviewTests.cpp)
+target_include_directories(latebrake_garage_overview_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_garage_overview_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_garage_overview_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_garage_overview_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME HudGarageOverview COMMAND latebrake_garage_overview_tests)
+
+add_executable(latebrake_main_destination_grid_tests HudMainDestinationGridTests.cpp)
+target_include_directories(latebrake_main_destination_grid_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_main_destination_grid_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_main_destination_grid_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_main_destination_grid_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME HudMainDestinationGrid COMMAND latebrake_main_destination_grid_tests)
+
+add_executable(latebrake_hud_timing_ribbon_tests HudTimingRibbonTests.cpp)
+target_include_directories(latebrake_hud_timing_ribbon_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_hud_timing_ribbon_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_hud_timing_ribbon_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_hud_timing_ribbon_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME HudTimingRibbon COMMAND latebrake_hud_timing_ribbon_tests)
+
 add_executable(latebrake_race_tests
     RaceProgressTests.cpp
     ../../Source/Latebrake/Private/Racing/RaceProgress.cpp
@@ -20,6 +50,16 @@ else()
 endif()
 
 add_test(NAME RaceProgress COMMAND latebrake_race_tests)
+
+add_executable(latebrake_hud_touch_pad_tests HudTouchPadPresentationTests.cpp)
+target_include_directories(latebrake_hud_touch_pad_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_hud_touch_pad_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_hud_touch_pad_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_hud_touch_pad_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME HudTouchPadPresentation COMMAND latebrake_hud_touch_pad_tests)
 
 # New source-only bounded replay timing; does not play ghost frames in Unreal.
 add_executable(latebrake_portable_replay_delta_tests PortableReplayDeltaTraceTests.cpp)
@@ -938,6 +978,17 @@ else()
     target_compile_options(latebrake_hud_menu_vertical_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 add_test(NAME HudMenuVerticalPlan COMMAND latebrake_hud_menu_vertical_tests)
+
+# Context-specific menu actions shared by desktop and touch UI.
+add_executable(latebrake_menu_action_presentation_tests MenuActionPresentationTests.cpp)
+target_include_directories(latebrake_menu_action_presentation_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_menu_action_presentation_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_menu_action_presentation_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_menu_action_presentation_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME MenuActionPresentation COMMAND latebrake_menu_action_presentation_tests)
 
 # v0.5.69: bounded Results/Career/Garage menu detail pagination.
 add_executable(latebrake_menu_detail_pager_tests MenuDetailPagerTests.cpp)
