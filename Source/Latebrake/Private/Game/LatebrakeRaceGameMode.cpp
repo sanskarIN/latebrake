@@ -1547,6 +1547,9 @@ void ALatebrakeRaceGameMode::ToggleRacePause()
 
 void ALatebrakeRaceGameMode::PauseForAppInterruption()
 {
+    // Invalidate the last rendered main-card receipt even when the race
+    // focus guard ignores an interruption while a menu is already open.
+    Menu.InvalidatePresentation();
     // An open menu intentionally bypasses race suspension. A purchase
     // approval must nevertheless expire on every delivered focus loss.
     // Do this before the race guard can return Ignored.
@@ -1592,6 +1595,17 @@ void ALatebrakeRaceGameMode::MenuPrevious()
 {
     GaragePurchaseConfirm.Reset();
     Menu.Previous();
+}
+
+bool ALatebrakeRaceGameMode::TryOpenMainMenuCard(
+    latebrake::MenuPage Destination, std::uint64_t ExpectedRevision)
+{
+    if (!HasLocalPlayerDriver() || IsFocusLossGuardActive() ||
+        !Menu.OpenPresentedMainDestination(Destination, ExpectedRevision)) return false;
+    // Navigation only. No start, resume, purchase or save can be dispatched
+    // by the card click; those retain their existing page-specific action.
+    GaragePurchaseConfirm.Reset();
+    return true;
 }
 
 void ALatebrakeRaceGameMode::MenuActivate()

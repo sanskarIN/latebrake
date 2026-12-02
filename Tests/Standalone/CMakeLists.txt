@@ -3,6 +3,16 @@ project(LatebrakePortableTests LANGUAGES CXX)
 
 enable_testing()
 
+add_executable(latebrake_main_destination_pointer_tests HudMainDestinationPointerTests.cpp)
+target_include_directories(latebrake_main_destination_pointer_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_main_destination_pointer_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_main_destination_pointer_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_main_destination_pointer_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME HudMainDestinationPointer COMMAND latebrake_main_destination_pointer_tests)
+
 add_executable(latebrake_garage_overview_tests HudGarageOverviewTests.cpp)
 target_include_directories(latebrake_garage_overview_tests PRIVATE ../../Source/Latebrake/Public)
 target_compile_features(latebrake_garage_overview_tests PRIVATE cxx_std_20)

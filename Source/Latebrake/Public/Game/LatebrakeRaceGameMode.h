@@ -73,9 +73,11 @@ public:
     void MenuNext();
     void MenuPrevious();
     void MenuActivate();
+    bool TryOpenMainMenuCard(latebrake::MenuPage Destination, std::uint64_t ExpectedRevision);
     bool IsMenuOpen() const { return Menu.IsOpen(); }
     latebrake::MenuPage GetMenuPage() const { return Menu.Current(); }
     latebrake::MenuPage GetMainMenuDestination() const { return Menu.MainDestination(); }
+    std::uint64_t GetMenuPresentationRevision() const { return Menu.PresentationRevision(); }
     FString GetMenuPageTitle() const { return FString(UTF8_TO_TCHAR(Menu.Title())); }
     bool UsesMilesPerHour() const { return bMilesPerHour; }
     bool IsCareerRace() const { return bCareerRace; }

@@ -2698,6 +2698,16 @@ void ALatebrakeCarPawn::MenuMousePressed()
     {
         return;
     }
+    const auto MainHit = Hud->HitTestMainMenuCard(MouseX, MouseY);
+    if (MainHit.Consumed)
+    {
+        if (MainHit.Destination != latebrake::MenuPage::Closed)
+        {
+            ClearDriverInputs();
+            Mode->TryOpenMainMenuCard(MainHit.Destination, MainHit.Revision);
+        }
+        return; // Stale/gap clicks never fall through to another control.
+    }
     const latebrake::DesktopMenuMouseAction Action =
         Hud->HitTestMenuMouse(MouseX, MouseY);
     if (Action == latebrake::DesktopMenuMouseAction::None)

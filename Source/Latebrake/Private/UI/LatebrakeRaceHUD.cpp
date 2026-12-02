@@ -108,9 +108,31 @@ latebrake::DesktopMenuMouseAction ALatebrakeRaceHUD::HitTestMenuMouse(
 #endif
 }
 
+latebrake::MainDestinationClick ALatebrakeRaceHUD::HitTestMainMenuCard(double x, double y) const
+{
+#if PLATFORM_ANDROID
+    (void)x;
+    (void)y;
+    return {};
+#else
+    const ALatebrakeRaceGameMode* Mode = GetWorld()
+        ? GetWorld()->GetAuthGameMode<ALatebrakeRaceGameMode>() : nullptr;
+    if (!Canvas || !Mode || !PlayerOwner) return {};
+    return latebrake::HitPresentedMainDestination(MainGridPresentation,
+        Mode->GetMenuPage(), Mode->GetMenuPresentationRevision(),
+        static_cast<double>(Canvas->SizeX), static_cast<double>(Canvas->SizeY),
+        PlayerOwner->IsLocalController() && Mode->HasLocalPlayerDriver() &&
+            MainGridPawn.IsValid() && MainGridPawn.Get() == PlayerOwner->GetPawn(),
+        Mode->IsFocusLossGuardActive(), x, y);
+#endif
+}
+
 void ALatebrakeRaceHUD::DrawHUD()
 {
     Super::DrawHUD();
+    // Only a fully rendered card grid in this frame can publish a receipt.
+    MainGridPresentation = {};
+    MainGridPawn.Reset();
     if (!GEngine || !PlayerOwner || !Canvas)
     {
         return;
@@ -403,6 +425,13 @@ void ALatebrakeRaceHUD::DrawHUD()
                     DrawnMenuRows += Grid.ReservedRows;
                     Y = static_cast<float>(Grid.NextY);
                     bGridDrawn = true;
+                    if (PlayerOwner->IsLocalController() && Mode->HasLocalPlayerDriver())
+                    {
+                        MainGridPresentation = latebrake::RecordMainDestinationPresentation(Grid,
+                            static_cast<double>(Canvas->SizeX), static_cast<double>(Canvas->SizeY),
+                            Mode->GetMenuPresentationRevision());
+                        MainGridPawn = PlayerOwner->GetPawn();
+                    }
                 }
             }
             if (MainCard)
