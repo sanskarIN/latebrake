@@ -1,4 +1,9 @@
 #include "Vehicles/LatebrakeCarPawn.h"
+#include "Vehicles/TreadedWheelMesh.h"
+#include "Vehicles/FixedBrakeCaliperMesh.h"
+#include "Vehicles/SweptWheelAlloy.h"
+#include "Vehicles/WheelSurfaceMaterials.h"
+#include "ProceduralMeshComponent.h"
 #include "Vehicles/SteeringFilter.h"
 #include "Vehicles/VehicleVisualRecipe.h"
 #include "Vehicles/VehicleBodyKitRecipe.h"
@@ -71,6 +76,12 @@ ALatebrakeCarPawn::ALatebrakeCarPawn()
 {
     PrimaryActorTick.bCanEverTick = true;
     AutoPossessPlayer = EAutoReceiveInput::Disabled;
+
+    // Generated in the Editor, optional for source-only builds. The CDO
+    // retains a reflected hard reference for cooking when the asset exists.
+    static ConstructorHelpers::FObjectFinderOptional<UMaterialInterface> WheelMaterial(
+        TEXT("/Game/Latebrake/Materials/M_WheelSurface.M_WheelSurface"));
+    WheelSurfaceMaterial = WheelMaterial.Get();
 
     Chassis = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Chassis"));
     RootComponent = Chassis;
@@ -187,6 +198,10 @@ ALatebrakeCarPawn::ALatebrakeCarPawn()
 
     UStaticMeshComponent* Wheels[] = {FrontLeftWheel, FrontRightWheel, RearLeftWheel, RearRightWheel};
     UStaticMeshComponent* Spokes[] = {FrontLeftSpoke, FrontRightSpoke, RearLeftSpoke, RearRightSpoke};
+    const TCHAR* DetailNames[] = {TEXT("FrontLeftWheelDetail"), TEXT("FrontRightWheelDetail"),
+        TEXT("RearLeftWheelDetail"), TEXT("RearRightWheelDetail")};
+    const TCHAR* CaliperNames[] = {TEXT("FrontLeftBrakeCaliper"), TEXT("FrontRightBrakeCaliper"),
+        TEXT("RearLeftBrakeCaliper"), TEXT("RearRightBrakeCaliper")};
     const FVector Locations[] =
     {
         FVector(122.f, -94.f, -22.f), FVector(122.f, 94.f, -22.f),
@@ -198,10 +213,45 @@ ALatebrakeCarPawn::ALatebrakeCarPawn()
         if (Cylinder.Succeeded())
         {
             ConfigureDecorativeMesh(Wheels[Index], Cylinder.Object, Locations[Index], FVector(0.58f, 0.58f, 0.25f));
+            // Keep chassis-relative position and orientation, but do not
+            // inherit its nonuniform collision-box scale during steering.
+            Wheels[Index]->SetAbsolute(false, false, true);
+            Wheels[Index]->SetRelativeScale3D(FVector(0.58f, 0.58f, 0.25f));
             // Align the cylinder's original Z axis with the car's Y axis:
             // this is a *wheel spindle*, not a tire facing nose-to-tail.
             Wheels[Index]->SetRelativeRotation(FRotator(0.f, 0.f, 90.f));
         }
+        // The new mesh uses actual centimeters and the existing rolling
+        // pivot. Never inherit the primitive cylinder's nonuniform scale.
+        UProceduralMeshComponent* Detail = CreateDefaultSubobject<UProceduralMeshComponent>(
+            FName(DetailNames[Index]));
+        Detail->SetupAttachment(Wheels[Index]);
+        Detail->SetAbsolute(false, false, true);
+        Detail->SetRelativeLocation(FVector::ZeroVector);
+        Detail->SetRelativeRotation(FRotator::ZeroRotator);
+        Detail->SetRelativeScale3D(FVector::OneVector);
+        Detail->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Detail->SetGenerateOverlapEvents(false);
+        Detail->SetSimulatePhysics(false);
+        Detail->SetCanEverAffectNavigation(false);
+        Detail->SetVisibility(false, false);
+        DetailedWheels.Add(Detail);
+        // A caliper is attached to the chassis, not the rotating wheel.
+        // Its pose shares the wheel center and steering axis, but no roll.
+        UProceduralMeshComponent* Caliper = CreateDefaultSubobject<UProceduralMeshComponent>(
+            FName(CaliperNames[Index]));
+        Caliper->SetupAttachment(Chassis);
+        Caliper->SetAbsolute(false, false, true);
+        Caliper->SetRelativeLocation(Locations[Index] / RootScale);
+        Caliper->SetRelativeRotation(FRotator(0.f, 0.f, 90.f));
+        Caliper->SetRelativeScale3D(FVector::OneVector);
+        Caliper->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Caliper->SetGenerateOverlapEvents(false);
+        Caliper->SetSimulatePhysics(false);
+        Caliper->SetCanEverAffectNavigation(false);
+        Caliper->SetCastShadow(false);
+        Caliper->SetVisibility(false, false);
+        FixedBrakeCalipers.Add(Caliper);
         // The primitive cylinder is rotationally symmetric. A light,
         // collision-free offset spoke makes measured roll visually legible.
         Spokes[Index]->SetupAttachment(Wheels[Index]);
@@ -280,6 +330,7 @@ void ALatebrakeCarPawn::BeginPlay()
     // Dynamic material instances belong to these mesh components, and are
     // initialized only when the actor is live (not in the CDO constructor).
     ApplyVehiclePaintRecipe(GarageVehicleId);
+    InitializeDetailedWheelMeshes();
     Chassis->OnComponentHit.AddDynamic(this, &ALatebrakeCarPawn::HandleChassisHit);
     // OS interruptions must never leave an accelerator finger latched.
     BackgroundInputHandle = FCoreDelegates::ApplicationWillEnterBackgroundDelegate.AddUObject(
@@ -1304,10 +1355,9 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
         ? (bArcade ? 21000000.f : 14000000.f) *
               AssistedSteering * SteeringAuthority * SteerDirection
         : static_cast<float>(PlannedYaw.TorqueZ);
-    // Decorative wheels track real forward chassis motion, including
-    // reverse, using the same bounded speed-sensitive visual steering.
+    // Each decorative wheel observes its own chassis point velocity.
+    // The visual steering uses the same already-limited input as before.
     UpdateWheelVisuals(static_cast<double>(DeltaSeconds),
-        static_cast<double>(LongitudinalSpeed),
         static_cast<double>(AssistedSteering));
     Chassis->AddTorqueInRadians(FVector(
         0.f, 0.f, TurnTorque * ContactTractionScale));
@@ -1372,16 +1422,294 @@ void ALatebrakeCarPawn::ApplySignalLights(
     }
 }
 
+void ALatebrakeCarPawn::InitializeDetailedWheelMeshes()
+{
+    namespace wm = latebrake::wheelmesh;
+    UStaticMeshComponent* Wheels[] = {FrontLeftWheel, FrontRightWheel, RearLeftWheel, RearRightWheel};
+    UStaticMeshComponent* Spokes[] = {FrontLeftSpoke, FrontRightSpoke, RearLeftSpoke, RearRightSpoke};
+    // Cache the CPU geometry once per platform. Each pawn uploads at most
+    // four instances on BeginPlay; wheel ticks only change the old pivots.
+#if PLATFORM_ANDROID
+    static const wm::Mesh Mesh = wm::BuildProductionWheel(wm::Quality::Compact);
+#else
+    static const wm::Mesh Mesh = wm::BuildProductionWheel(wm::Quality::Standard);
+#endif
+    if (!Mesh.Valid || DetailedWheels.Num() != 4)
+    {
+        return;
+    }
+    for (int32 Index = 0; Index < 4; ++Index)
+    {
+        if (!IsValid(Wheels[Index]) || !Wheels[Index]->GetStaticMesh() ||
+            !IsValid(Spokes[Index]) || !IsValid(DetailedWheels[Index].Get()))
+        {
+            return;
+        }
+    }
+    namespace materials = latebrake::wheelmaterials;
+    const bool bHasPbrMaterial = IsValid(WheelSurfaceMaterial.Get());
+    UMaterialInterface* BaseMaterial = bHasPbrMaterial
+        ? WheelSurfaceMaterial.Get() : Wheels[0]->GetMaterial(0);
+    if (!BaseMaterial)
+    {
+        return;
+    }
+    // One palette for sharp and swept wheels; no per-tick material edits.
+    const auto ApplySurface = [&](UMaterialInstanceDynamic* Instance,
+                                  const materials::Material* Profile)
+    {
+        if (!IsValid(Instance) || !Profile || !materials::Valid(*Profile))
+        {
+            return false;
+        }
+        Instance->SetVectorParameterValue(TEXT("Color"), FLinearColor(
+            Profile->R, Profile->G, Profile->B, 1.f));
+        if (bHasPbrMaterial)
+        {
+            Instance->SetScalarParameterValue(TEXT("Metallic"), Profile->Metallic);
+            Instance->SetScalarParameterValue(TEXT("Roughness"), Profile->Roughness);
+            Instance->SetScalarParameterValue(TEXT("Specular"), Profile->Specular);
+        }
+        return true;
+    };
+    static_assert(wm::SectionCount == 3);
+    static_assert(wm::SharpAlloySection == 1 && wm::SweptMetalSection == 3 && wm::SweptBandSection == 4);
+    UMaterialInstanceDynamic* Materials[wm::SectionCount] = {};
+    for (std::size_t Section = 0; Section < wm::SectionCount; ++Section)
+    {
+        Materials[Section] = UMaterialInstanceDynamic::Create(BaseMaterial, this);
+        if (!ApplySurface(Materials[Section], materials::ForWheelSection(Section)))
+        {
+            return;
+        }
+    }
+    bool bComplete = true;
+    for (std::size_t SectionIndex = 0; SectionIndex < wm::SectionCount; ++SectionIndex)
+    {
+        const auto& Section = Mesh.Sections[SectionIndex];
+        TArray<FVector> Vertices, Normals;
+        TArray<FVector2D> UV0;
+        TArray<int32> Triangles;
+        TArray<FProcMeshTangent> Tangents;
+        TArray<FLinearColor> VertexColors;
+        const TArray<FVector2D> EmptyUV;
+        const int32 Count = static_cast<int32>(Section.Vertices.size());
+        Vertices.Reserve(Count);
+        Normals.Reserve(Count);
+        UV0.Reserve(Count);
+        Tangents.Reserve(Count);
+        VertexColors.Reserve(Count);
+        Triangles.Reserve(static_cast<int32>(Section.Indices.size()));
+        for (const auto& V : Section.Vertices)
+        {
+            Vertices.Emplace(V.Position.X, V.Position.Y, V.Position.Z);
+            Normals.Emplace(V.Normal.X, V.Normal.Y, V.Normal.Z);
+            UV0.Emplace(V.U, V.V);
+            Tangents.Emplace(FVector(V.Tangent.X, V.Tangent.Y, V.Tangent.Z), false);
+            VertexColors.Add(FLinearColor::White);
+        }
+        for (const auto Index : Section.Indices)
+        {
+            Triangles.Add(static_cast<int32>(Index));
+        }
+        for (const auto& Detail : DetailedWheels)
+        {
+            Detail->CreateMeshSection_LinearColor(static_cast<int32>(SectionIndex),
+                Vertices, Triangles, Normals, UV0, EmptyUV, EmptyUV, EmptyUV,
+                VertexColors, Tangents, false, false);
+            Detail->SetMaterial(static_cast<int32>(SectionIndex), Materials[SectionIndex]);
+            const FProcMeshSection* Uploaded = Detail->GetProcMeshSection(
+                static_cast<int32>(SectionIndex));
+            if (!Uploaded || Uploaded->bEnableCollision ||
+                Uploaded->ProcVertexBuffer.Num() != Vertices.Num() ||
+                Uploaded->ProcIndexBuffer.Num() != Triangles.Num())
+            {
+                bComplete = false;
+            }
+        }
+    }
+    // Do not replace any fallback wheel unless ALL four assemblies have
+    // their full geometry. Visibility changes never propagate to children.
+    for (int32 Index = 0; Index < 4; ++Index)
+    {
+        auto* Detail = DetailedWheels[Index].Get();
+        if (!bComplete)
+        {
+            Detail->ClearAllMeshSections();
+        }
+        Detail->SetVisibility(bComplete, false);
+        Wheels[Index]->SetVisibility(!bComplete, false);
+        Spokes[Index]->SetVisibility(!bComplete, false);
+    }
+
+    // Optional high-speed spoke representation. Upload once and keep both
+    // alternatives resident; ticks only switch the relevant section flags.
+    // No dependency on caliper initialization or any driving authority.
+#if PLATFORM_ANDROID
+    static const auto SweepMesh = wm::BuildSweptWheelAlloy(wm::Quality::Compact);
+#else
+    static const auto SweepMesh = wm::BuildSweptWheelAlloy(wm::Quality::Standard);
+#endif
+    if (bComplete && SweepMesh.Valid)
+    {
+        auto* SweepMaterial = UMaterialInstanceDynamic::Create(BaseMaterial, this);
+        if (ApplySurface(SweepMaterial, materials::ForWheelSection(wm::SweptBandSection)))
+        {
+            // Opaque averaged coverage, not an optical blur shader.
+            const auto UploadSweep = [&](const wm::Section& Geometry,
+                int32 SectionIndex, UMaterialInterface* Material)
+            {
+                TArray<FVector> Vertices, Normals;
+                TArray<FVector2D> UV0;
+                TArray<int32> Triangles;
+                TArray<FProcMeshTangent> Tangents;
+                TArray<FLinearColor> VertexColors;
+                const TArray<FVector2D> EmptyUV;
+                const int32 Count = static_cast<int32>(Geometry.Vertices.size());
+                Vertices.Reserve(Count);
+                Normals.Reserve(Count);
+                UV0.Reserve(Count);
+                Tangents.Reserve(Count);
+                VertexColors.Reserve(Count);
+                Triangles.Reserve(static_cast<int32>(Geometry.Indices.size()));
+                for (const auto& V : Geometry.Vertices)
+                {
+                    Vertices.Emplace(V.Position.X, V.Position.Y, V.Position.Z);
+                    Normals.Emplace(V.Normal.X, V.Normal.Y, V.Normal.Z);
+                    UV0.Emplace(V.U, V.V);
+                    Tangents.Emplace(FVector(V.Tangent.X, V.Tangent.Y, V.Tangent.Z), false);
+                    VertexColors.Add(FLinearColor::White);
+                }
+                for (const auto Index : Geometry.Indices)
+                {
+                    Triangles.Add(static_cast<int32>(Index));
+                }
+                bool bUploaded = true;
+                for (const auto& Detail : DetailedWheels)
+                {
+                    Detail->CreateMeshSection_LinearColor(SectionIndex,
+                        Vertices, Triangles, Normals, UV0, EmptyUV, EmptyUV, EmptyUV,
+                        VertexColors, Tangents, false, false);
+                    Detail->SetMaterial(SectionIndex, Material);
+                    Detail->SetMeshSectionVisible(SectionIndex, false);
+                    const FProcMeshSection* Uploaded = Detail->GetProcMeshSection(SectionIndex);
+                    if (!Uploaded || Uploaded->bEnableCollision ||
+                        Uploaded->ProcVertexBuffer.Num() != Vertices.Num() ||
+                        Uploaded->ProcIndexBuffer.Num() != Triangles.Num())
+                    {
+                        bUploaded = false;
+                    }
+                }
+                return bUploaded;
+            };
+            const int32 MetalSlot = static_cast<int32>(wm::SweptMetalSection);
+            const int32 BandSlot = static_cast<int32>(wm::SweptBandSection);
+            const bool bMetal = UploadSweep(SweepMesh.Metal, MetalSlot,
+                Materials[wm::SharpAlloySection]);
+            const bool bBands = UploadSweep(SweepMesh.Bands, BandSlot, SweepMaterial);
+            if (!bMetal || !bBands)
+            {
+                // Fail atomically across all four wheels. Sharp geometry,
+                // rubber, rotor and the primitive fallback are unchanged.
+                for (const auto& Detail : DetailedWheels)
+                {
+                    Detail->ClearMeshSection(MetalSlot);
+                    Detail->ClearMeshSection(BandSlot);
+                }
+            }
+        }
+    }
+
+    // The stationary caliper is an optional fourth visual material/part.
+    // A failure must not hide the already validated rotating wheel mesh.
+    if (!bComplete || FixedBrakeCalipers.Num() != 4)
+    {
+        return;
+    }
+#if PLATFORM_ANDROID
+    static const auto CaliperMesh = wm::BuildFixedBrakeCaliper(wm::Quality::Compact);
+#else
+    static const auto CaliperMesh = wm::BuildFixedBrakeCaliper(wm::Quality::Standard);
+#endif
+    if (!CaliperMesh.Valid)
+    {
+        return;
+    }
+    for (const auto& Caliper : FixedBrakeCalipers)
+    {
+        if (!IsValid(Caliper.Get()))
+        {
+            return;
+        }
+    }
+    UMaterialInstanceDynamic* CaliperMaterial = UMaterialInstanceDynamic::Create(BaseMaterial, this);
+    if (!ApplySurface(CaliperMaterial, materials::Find(materials::Surface::Caliper)))
+    {
+        return;
+    }
+    TArray<FVector> CaliperVertices, CaliperNormals;
+    TArray<FVector2D> CaliperUV;
+    TArray<int32> CaliperTriangles;
+    TArray<FProcMeshTangent> CaliperTangents;
+    TArray<FLinearColor> CaliperColors;
+    const TArray<FVector2D> EmptyUV;
+    const auto& Geometry = CaliperMesh.Geometry;
+    const int32 VertexCount = static_cast<int32>(Geometry.Vertices.size());
+    CaliperVertices.Reserve(VertexCount);
+    CaliperNormals.Reserve(VertexCount);
+    CaliperUV.Reserve(VertexCount);
+    CaliperTangents.Reserve(VertexCount);
+    CaliperColors.Reserve(VertexCount);
+    CaliperTriangles.Reserve(static_cast<int32>(Geometry.Indices.size()));
+    for (const auto& V : Geometry.Vertices)
+    {
+        CaliperVertices.Emplace(V.Position.X, V.Position.Y, V.Position.Z);
+        CaliperNormals.Emplace(V.Normal.X, V.Normal.Y, V.Normal.Z);
+        CaliperUV.Emplace(V.U, V.V);
+        CaliperTangents.Emplace(FVector(V.Tangent.X, V.Tangent.Y, V.Tangent.Z), false);
+        CaliperColors.Add(FLinearColor::White);
+    }
+    for (const auto Index : Geometry.Indices)
+    {
+        CaliperTriangles.Add(static_cast<int32>(Index));
+    }
+    bool bCalipersComplete = true;
+    for (int32 Index = 0; Index < 4; ++Index)
+    {
+        auto* Caliper = FixedBrakeCalipers[Index].Get();
+        Caliper->SetRelativeLocation(Wheels[Index]->GetRelativeLocation());
+        Caliper->CreateMeshSection_LinearColor(0, CaliperVertices, CaliperTriangles,
+            CaliperNormals, CaliperUV, EmptyUV, EmptyUV, EmptyUV,
+            CaliperColors, CaliperTangents, false, false);
+        Caliper->SetMaterial(0, CaliperMaterial);
+        const FProcMeshSection* Uploaded = Caliper->GetProcMeshSection(0);
+        if (!Uploaded || Uploaded->bEnableCollision ||
+            Uploaded->ProcVertexBuffer.Num() != CaliperVertices.Num() ||
+            Uploaded->ProcIndexBuffer.Num() != CaliperTriangles.Num())
+        {
+            bCalipersComplete = false;
+        }
+    }
+    for (const auto& Caliper : FixedBrakeCalipers)
+    {
+        if (!bCalipersComplete)
+        {
+            Caliper->ClearAllMeshSections();
+        }
+        Caliper->SetVisibility(bCalipersComplete, false);
+    }
+    // The first frame may already have a steering pose. Synchronize it
+    // without transferring the spinning wheel's roll to the caliper.
+    ApplyWheelVisualPose();
+}
+
 void ALatebrakeCarPawn::ApplyWheelVisualPose()
 {
-    const latebrake::WheelVisualPose Pose = WheelMotion.Current();
-    // Cylinder spindle is local Z; first lay it along chassis Y, then
-    // roll around spindle and yaw only the two front decorative wheels.
-    constexpr double Pi = 3.14159265358979323846;
-    const double Radians = Pi / 180.0;
+    const auto& Poses = WheelMotion.Current();
+    // Separate spindle roll from steering yaw. Both are decorative;
+    // rear poses always carry zero steering and each has its own phase.
+    constexpr double Radians = latebrake::VisualWheelPi / 180.0;
     const FQuat Base(FRotator(0.f, 0.f, 90.f));
-    const FQuat Rolling(FVector::UpVector, Pose.RollDegrees * Radians);
-    const FQuat Steering(FVector::UpVector, Pose.FrontSteerDegrees * Radians);
     UStaticMeshComponent* Wheels[] = {
         FrontLeftWheel, FrontRightWheel, RearLeftWheel, RearRightWheel
     };
@@ -1389,26 +1717,139 @@ void ALatebrakeCarPawn::ApplyWheelVisualPose()
     {
         if (IsValid(Wheels[Index]))
         {
-            const FQuat Visual = (Index < 2 ? Steering : FQuat::Identity) *
-                Base * Rolling;
+            const auto& Pose = Poses[static_cast<std::size_t>(Index)];
+            const FQuat Rolling(FVector::UpVector, Pose.RollDegrees * Radians);
+            const FQuat Steering(FVector::UpVector, Pose.SteerDegrees * Radians);
+            const FQuat Visual = Steering * Base * Rolling;
+            const auto Mount = latebrake::VisualSuspensionNominalMount(
+                static_cast<std::size_t>(Index));
+            const FVector RootScale(latebrake::VehicleRootScaleX,
+                latebrake::VehicleRootScaleY, latebrake::VehicleRootScaleZ);
+            const FVector WheelCenter = FVector(Mount.X, Mount.Y,
+                Mount.Z + Pose.SuspensionOffsetCm) / RootScale;
+            Wheels[Index]->SetRelativeLocation(WheelCenter);
             Wheels[Index]->SetRelativeRotation(Visual.Rotator());
+            // Speed presentation is independent of the actual roll and
+            // steering transforms. Do not rebuild/upload geometry in Tick.
+            if (DetailedWheels.IsValidIndex(Index) &&
+                IsValid(DetailedWheels[Index].Get()))
+            {
+                namespace wm = latebrake::wheelmesh;
+                auto* Detail = DetailedWheels[Index].Get();
+                const int32 SharpSlot = static_cast<int32>(wm::SharpAlloySection);
+                const int32 MetalSlot = static_cast<int32>(wm::SweptMetalSection);
+                const int32 BandSlot = static_cast<int32>(wm::SweptBandSection);
+                const auto Ready = [&](int32 Slot)
+                {
+                    const FProcMeshSection* Section = Detail->GetProcMeshSection(Slot);
+                    return Section && !Section->bEnableCollision &&
+                        Section->ProcVertexBuffer.Num() > 0 && Section->ProcIndexBuffer.Num() > 0;
+                };
+                const bool bSwept = Pose.Sweep.Swept && Ready(SharpSlot) &&
+                    Ready(MetalSlot) && Ready(BandSlot);
+                const auto ShowIfChanged = [&](int32 Slot, bool bVisible)
+                {
+                    if (Detail->GetProcMeshSection(Slot) &&
+                        Detail->IsMeshSectionVisible(Slot) != bVisible)
+                    {
+                        Detail->SetMeshSectionVisible(Slot, bVisible);
+                    }
+                };
+                ShowIfChanged(SharpSlot, !bSwept);
+                ShowIfChanged(MetalSlot, bSwept);
+                ShowIfChanged(BandSlot, bSwept);
+            }
+            if (FixedBrakeCalipers.IsValidIndex(Index) &&
+                IsValid(FixedBrakeCalipers[Index].Get()))
+            {
+                // A caliper does not turn with the disc or tyre. Keep
+                // its steering pose, pivot and scale independent of roll.
+                auto* Caliper = FixedBrakeCalipers[Index].Get();
+                Caliper->SetRelativeLocation(WheelCenter);
+                Caliper->SetRelativeRotation((Steering * Base).Rotator());
+            }
         }
     }
 }
 
 void ALatebrakeCarPawn::UpdateWheelVisuals(
-    double DeltaSeconds, double ForwardSpeedCmPerSecond, double VisualSteering)
+    double DeltaSeconds, double VisualSteering)
 {
-    if (WheelMotion.Advance({
-            DeltaSeconds, ForwardSpeedCmPerSecond, VisualSteering, 29.0}))
+    latebrake::FourCornerVisualSample Sample{DeltaSeconds, VisualSteering, {}};
+    const FVector Forward = GetActorForwardVector();
+    const FVector Right = GetActorRightVector();
+    const FVector Up = GetActorUpVector();
+    const FVector RootScale(latebrake::VehicleRootScaleX,
+        latebrake::VehicleRootScaleY, latebrake::VehicleRootScaleZ);
+    UWorld* World = GetWorld();
+    FCollisionQueryParams VisualQuery(SCENE_QUERY_STAT(LatebrakeVisualSuspension), false);
+    VisualQuery.AddIgnoredActor(this);
+    UStaticMeshComponent* Wheels[] = {
+        FrontLeftWheel, FrontRightWheel, RearLeftWheel, RearRightWheel
+    };
+    for (int32 Index = 0; Index < 4; ++Index)
     {
-        ApplyWheelVisualPose();
+        if (!IsValid(Wheels[Index]))
+        {
+            WheelMotion.Suspend();
+            ApplyWheelVisualPose();
+            return;
+        }
+        const auto Mount = latebrake::VisualSuspensionNominalMount(
+            static_cast<std::size_t>(Index));
+        const FVector NominalPoint = Chassis->GetComponentTransform().TransformPosition(
+            FVector(Mount.X, Mount.Y, Mount.Z) / RootScale);
+        const FVector Point = Wheels[Index]->GetComponentLocation();
+        if (!FMath::IsFinite(Point.X) || !FMath::IsFinite(Point.Y) ||
+            !FMath::IsFinite(Point.Z))
+        {
+            WheelMotion.Suspend();
+            ApplyWheelVisualPose();
+            return;
+        }
+        // Read the simulated CHASSIS at the wheel center. Decorative
+        // children have no independent rigid bodies or tire sensors.
+        const FVector Velocity = Chassis->GetPhysicsLinearVelocityAtPoint(Point);
+        if (!FMath::IsFinite(Velocity.X) || !FMath::IsFinite(Velocity.Y) ||
+            !FMath::IsFinite(Velocity.Z))
+        {
+            WheelMotion.Suspend();
+            ApplyWheelVisualPose();
+            return;
+        }
+        Sample.Velocities[static_cast<std::size_t>(Index)] = {
+            FVector::DotProduct(Velocity, Forward),
+            FVector::DotProduct(Velocity, Right)};
+        // Independent visual query from the FIXED mount. Never recycle
+        // the already compressed wheel position or alter physics contacts.
+        if (World && FMath::IsFinite(NominalPoint.X) &&
+            FMath::IsFinite(NominalPoint.Y) && FMath::IsFinite(NominalPoint.Z) &&
+            FMath::IsFinite(Up.X) && FMath::IsFinite(Up.Y) &&
+            FMath::IsFinite(Up.Z) && Up.Z > 0.65)
+        {
+            const FVector Origin = NominalPoint + Up * latebrake::VisualSuspensionProbeAboveCm;
+            const FVector End = NominalPoint - Up * latebrake::VisualSuspensionProbeBelowCm;
+            FHitResult Hit;
+            auto& Probe = Sample.Suspension[static_cast<std::size_t>(Index)];
+            if (!World->LineTraceSingleByChannel(Hit, Origin, End,
+                ECC_WorldStatic, VisualQuery))
+            {
+                Probe.Observation = latebrake::VisualSuspensionObservation::Airborne;
+            }
+            else if (Hit.bBlockingHit && !Hit.bStartPenetrating &&
+                IsValid(Hit.GetComponent()) &&
+                Hit.GetComponent()->GetCollisionObjectType() == ECC_WorldStatic &&
+                FMath::IsFinite(Hit.ImpactNormal.Z) && Hit.ImpactNormal.Z >= 0.65)
+            {
+                Probe = {latebrake::VisualSuspensionObservation::Ground,
+                    static_cast<double>(Hit.Distance),
+                    FVector::DotProduct(Hit.ImpactNormal, Up)};
+            }
+        }
     }
-    else
-    {
-        // A missing/bad physics sample cannot animate decorative tires.
-        ApplyWheelVisualPose();
-    }
+    // Advance rejects invalid snapshots atomically and preserves roll phase.
+    WheelMotion.Advance(Sample);
+    ApplyWheelVisualPose();
 }
 
 bool ALatebrakeCarPawn::IsRacePhysicsReady() const

@@ -17,7 +17,7 @@ class WheelVisualBindingTests(unittest.TestCase):
         cls.pawn_h = read("Source/Latebrake/Public/Vehicles/LatebrakeCarPawn.h")
         cls.pawn = read("Source/Latebrake/Private/Vehicles/LatebrakeCarPawn.cpp")
         cls.mode = read("Source/Latebrake/Private/Game/LatebrakeRaceGameMode.cpp")
-        cls.policy = read("Source/Latebrake/Public/Vehicles/WheelVisualMotion.h")
+        cls.policy = read("Source/Latebrake/Public/Vehicles/FourCornerVisualMotion.h")
         cls.cmake = read("Tests/Standalone/CMakeLists.txt")
 
     def test_spokes_are_real_noncolliding_components_and_have_proper_wheel_axes(self):
@@ -31,6 +31,8 @@ class WheelVisualBindingTests(unittest.TestCase):
             "Spokes[Index]->SetCollisionEnabled(ECollisionEnabled::NoCollision);",
             "Spokes[Index]->SetSimulatePhysics(false);",
             "Wheels[Index]->SetRelativeRotation(FRotator(0.f, 0.f, 90.f));",
+            "Wheels[Index]->SetAbsolute(false, false, true);",
+            "Wheels[Index]->SetRelativeScale3D(FVector(0.58f, 0.58f, 0.25f));",
         ):
             with self.subTest(token=token):
                 self.assertIn(token, constructor)
@@ -63,9 +65,14 @@ class WheelVisualBindingTests(unittest.TestCase):
             "bool ALatebrakeCarPawn::IsRacePhysicsReady()", 1)[0]
         for token in (
             "WheelMotion.Current()", "Base * Rolling", "Steering",
-            "Index < 2", "SetRelativeRotation(", "WheelMotion.Advance({",
+            "Poses[static_cast<std::size_t>(Index)]", "SetRelativeRotation(",
+            "WheelMotion.Advance(Sample)", "GetPhysicsLinearVelocityAtPoint(Point)",
+            "Wheels[Index]->GetComponentLocation()", "Sample.Velocities[",
+            "FVector::DotProduct(Velocity, Forward)",
+            "FVector::DotProduct(Velocity, Right)",
         ):
             self.assertIn(token, visual)
+        self.assertIn("latebrake::FourCornerVisualMotion WheelMotion;", self.pawn_h)
         for invalid in (
             "AddForce", "AddTorque", "SaveGame", "RaceProgress",
             "PassCheckpoint", "AddTimePenalty", "SetPhysicsLinearVelocity",
@@ -92,14 +99,15 @@ class WheelVisualBindingTests(unittest.TestCase):
 
     def test_numerical_policy_bounds_real_reverse_and_time(self):
         for token in (
-            "ForwardSpeedCmPerSecond", "std::remainder(",
-            "MaxDeltaSeconds = 0.25", "MaxSteerDegrees = 30.0",
-            "MaxForwardSpeedCmPerSecond = 15000.0",
-            "std::isfinite(sample.SteeringInput)",
-            "sample.ForwardSpeedCmPerSecond * sample.DeltaSeconds",
-            "WheelRadiusCm",
+            "VisualAckermannTargets", "std::remainder(",
+            "MaxDeltaSeconds = 0.25", "maxInside = 30.0 * radians",
+            "MaxPointSpeedCmPerSecond = 20000.0",
+            "std::isfinite(sample.SteeringInput)", "rollingSpeed * sample.DeltaSeconds",
+            "VisualWheelRadiusCm", "Poses = next", "std::expm1(",
         ):
             self.assertIn(token, self.policy)
+        self.assertIn("FourCornerVisualMotionTests.cpp", self.cmake)
+        self.assertIn("NAME FourCornerVisualMotion", self.cmake)
 
 
 if __name__ == "__main__":
