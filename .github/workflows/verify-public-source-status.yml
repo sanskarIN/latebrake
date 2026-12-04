@@ -46,6 +46,19 @@ jobs:
             const m = latestText.match(regex);
             if (!m) throw new Error('README missing explicit published tag');
             const tag = 'v' + m[1];
+            const statusLine = latestText.split(/\r?\n/).find(line => line.includes(m[0]));
+            const commitLinks = Array.from(
+              (statusLine || '').matchAll(/https:\/\/github\.com\/[^/\s)]+\/[^/\s)]+\/commit\/[0-9a-f]{40}(?=\))/g),
+              match => match[0]
+            );
+            const commitPrefix = 'https://github.com/' + owner + '/' + repo + '/commit/';
+            if (commitLinks.length !== 1 || !commitLinks[0].startsWith(commitPrefix)) {
+              throw new Error('README published status must pin one full source commit in this repository');
+            }
+            const expectedSha = commitLinks[0].slice(commitPrefix.length);
+            // The web editor can use CRLF and omit a single trailing newline.
+            // Keep all other whitespace and content significant.
+            const normalizeNotes = text => text.replace(/\r\n/g, '\n').replace(/\n$/, '');
             const files = [
               'docs/STATUS.md', 'docs/index.md',
               'docs/development-status.md', 'docs/release-history.md'
@@ -66,9 +79,10 @@ jobs:
             if (release.draft || !release.prerelease ||
                 !release.published_at || release.tag_name !== tag ||
                 release.assets.length !== 0 ||
-                ref.type !== 'commit' ||
-                release.target_commitish !== ref.sha ||
-                release.body !== notes) {
+                ref.type !== 'commit' || ref.sha !== expectedSha ||
+                (release.target_commitish !== expectedSha && release.target_commitish !== 'main') ||
+                typeof release.body !== 'string' ||
+                normalizeNotes(release.body) !== normalizeNotes(notes)) {
               throw new Error(
                 'Published status is not verified at immutable source-only tag ' + tag
               );
