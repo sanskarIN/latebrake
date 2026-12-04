@@ -3,6 +3,18 @@ project(LatebrakePortableTests LANGUAGES CXX)
 
 enable_testing()
 
+# Render-only world-position continuity: invalid samples and teleports may
+# freeze the decorative wheel quartet, never change gameplay authority.
+add_executable(latebrake_wheel_motion_continuity_tests WheelMotionContinuityTests.cpp)
+target_include_directories(latebrake_wheel_motion_continuity_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_wheel_motion_continuity_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_wheel_motion_continuity_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_wheel_motion_continuity_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME WheelMotionContinuity COMMAND latebrake_wheel_motion_continuity_tests)
+
 add_executable(latebrake_main_destination_pointer_tests HudMainDestinationPointerTests.cpp)
 target_include_directories(latebrake_main_destination_pointer_tests PRIVATE ../../Source/Latebrake/Public)
 target_compile_features(latebrake_main_destination_pointer_tests PRIVATE cxx_std_20)

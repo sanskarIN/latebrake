@@ -66,13 +66,17 @@ class WheelVisualBindingTests(unittest.TestCase):
         for token in (
             "WheelMotion.Current()", "Base * Rolling", "Steering",
             "Poses[static_cast<std::size_t>(Index)]", "SetRelativeRotation(",
-            "WheelMotion.Advance(Sample)", "GetPhysicsLinearVelocityAtPoint(Point)",
-            "Wheels[Index]->GetComponentLocation()", "Sample.Velocities[",
+            "WheelMotion.Advance(Sample)", "GetPhysicsLinearVelocityAtPoint(NominalPoint)",
+            "WheelContinuity.Observe(DeltaSeconds, Points)", "Sample.Velocities[",
             "FVector::DotProduct(Velocity, Forward)",
             "FVector::DotProduct(Velocity, Right)",
         ):
             self.assertIn(token, visual)
         self.assertIn("latebrake::FourCornerVisualMotion WheelMotion;", self.pawn_h)
+        self.assertIn("latebrake::WheelMotionContinuity WheelContinuity;", self.pawn_h)
+        self.assertNotIn("GetPhysicsLinearVelocityAtPoint(Point)", visual)
+        self.assertLess(visual.index("WheelContinuity.Observe(DeltaSeconds, Points)"),
+                        visual.index("WheelMotion.Advance(Sample)"))
         for invalid in (
             "AddForce", "AddTorque", "SaveGame", "RaceProgress",
             "PassCheckpoint", "AddTimePenalty", "SetPhysicsLinearVelocity",

@@ -657,6 +657,7 @@ void ALatebrakeCarPawn::ClearDriverInputs()
 void ALatebrakeCarPawn::NeutralizeMotionWhenDrivingBlocked()
 {
     ApplySignalLights(false, false, 0.0);
+    WheelContinuity.Reset();
     WheelMotion.Suspend();
     ApplyWheelVisualPose();
     DrivingStats.Suspend();
@@ -836,6 +837,7 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
         ResetCornerCameraYaw();
         ApplySignalLights(false, false, 0.0);
         SpinAssist.Suspend();
+        WheelContinuity.Reset();
         WheelMotion.Suspend();
         ApplyWheelVisualPose();
         GForceMeter.Suspend();
@@ -890,6 +892,7 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
         NitroBoost.Suspend();
     SlipstreamBoost.Suspend();
         ApplySignalLights(false, false, 0.0);
+        WheelContinuity.Reset();
         WheelMotion.Suspend();
         ApplyWheelVisualPose();
         Chassis->SetPhysicsLinearVelocity(FVector::ZeroVector);
@@ -1776,6 +1779,7 @@ void ALatebrakeCarPawn::UpdateWheelVisuals(
     double DeltaSeconds, double VisualSteering)
 {
     latebrake::FourCornerVisualSample Sample{DeltaSeconds, VisualSteering, {}};
+    std::array<latebrake::WheelMotionPoint, latebrake::WheelMotionPointCount> Points{};
     const FVector Forward = GetActorForwardVector();
     const FVector Right = GetActorRightVector();
     const FVector Up = GetActorUpVector();
@@ -1791,6 +1795,7 @@ void ALatebrakeCarPawn::UpdateWheelVisuals(
     {
         if (!IsValid(Wheels[Index]))
         {
+            WheelContinuity.Reset();
             WheelMotion.Suspend();
             ApplyWheelVisualPose();
             return;
@@ -1799,27 +1804,33 @@ void ALatebrakeCarPawn::UpdateWheelVisuals(
             static_cast<std::size_t>(Index));
         const FVector NominalPoint = Chassis->GetComponentTransform().TransformPosition(
             FVector(Mount.X, Mount.Y, Mount.Z) / RootScale);
-        const FVector Point = Wheels[Index]->GetComponentLocation();
-        if (!FMath::IsFinite(Point.X) || !FMath::IsFinite(Point.Y) ||
-            !FMath::IsFinite(Point.Z))
+        if (!FMath::IsFinite(NominalPoint.X) || !FMath::IsFinite(NominalPoint.Y) ||
+            !FMath::IsFinite(NominalPoint.Z))
         {
+            WheelContinuity.Reset();
             WheelMotion.Suspend();
             ApplyWheelVisualPose();
             return;
         }
         // Read the simulated CHASSIS at the wheel center. Decorative
         // children have no independent rigid bodies or tire sensors.
-        const FVector Velocity = Chassis->GetPhysicsLinearVelocityAtPoint(Point);
+        const FVector Velocity = Chassis->GetPhysicsLinearVelocityAtPoint(NominalPoint);
         if (!FMath::IsFinite(Velocity.X) || !FMath::IsFinite(Velocity.Y) ||
             !FMath::IsFinite(Velocity.Z))
         {
+            WheelContinuity.Reset();
             WheelMotion.Suspend();
             ApplyWheelVisualPose();
             return;
         }
-        Sample.Velocities[static_cast<std::size_t>(Index)] = {
+        const auto Corner = static_cast<std::size_t>(Index);
+        Sample.Velocities[Corner] = {
             FVector::DotProduct(Velocity, Forward),
             FVector::DotProduct(Velocity, Right)};
+        Points[Corner] = {static_cast<double>(NominalPoint.X),
+            static_cast<double>(NominalPoint.Y),
+            static_cast<double>(NominalPoint.Z),
+            static_cast<double>(Velocity.Size())};
         // Independent visual query from the FIXED mount. Never recycle
         // the already compressed wheel position or alter physics contacts.
         if (World && FMath::IsFinite(NominalPoint.X) &&
@@ -1846,6 +1857,16 @@ void ALatebrakeCarPawn::UpdateWheelVisuals(
                     FVector::DotProduct(Hit.ImpactNormal, Up)};
             }
         }
+    }
+    // A discontinuous chassis placement must not animate a displaced rim as
+    // continuous physical travel. This is visual-only; no Chaos forces or
+    // checkpoint state is affected. The next valid frame starts a new witness.
+    if (!WheelContinuity.Observe(DeltaSeconds, Points))
+    {
+        WheelContinuity.Reset();
+        WheelMotion.Suspend();
+        ApplyWheelVisualPose();
+        return;
     }
     // Advance rejects invalid snapshots atomically and preserves roll phase.
     WheelMotion.Advance(Sample);
@@ -1945,6 +1966,7 @@ bool ALatebrakeCarPawn::TryRecoverTo(
     BrakeDistance.Suspend();
     SlipstreamBoost.Suspend();
     ApplySignalLights(false, false, 0.0);
+    WheelContinuity.Reset();
     WheelMotion.Reset();
     ApplyWheelVisualPose();
     ClearDriverInputs();

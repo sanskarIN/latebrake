@@ -24,10 +24,16 @@ class VisualSuspensionBindingTests(unittest.TestCase):
                       'VisualQuery.AddIgnoredActor(this)', 'ECC_WorldStatic, VisualQuery',
                       '!Hit.bStartPenetrating', 'GetCollisionObjectType() == ECC_WorldStatic',
                       'Hit.ImpactNormal.Z >= 0.65', 'FVector::DotProduct(Hit.ImpactNormal, Up)',
+                      'GetPhysicsLinearVelocityAtPoint(NominalPoint)',
+                      'WheelContinuity.Observe(DeltaSeconds, Points)',
                       'VisualSuspensionObservation::Airborne', 'WheelMotion.Advance(Sample)'):
             self.assertIn(token, self.update)
         self.assertEqual(self.update.count('LineTraceSingleByChannel('), 1)
         self.assertNotIn('Origin = Point +', self.update)
+        self.assertNotIn('Wheels[Index]->GetComponentLocation()', self.update)
+        self.assertNotIn('GetPhysicsLinearVelocityAtPoint(Point)', self.update)
+        self.assertLess(self.update.index('WheelContinuity.Observe(DeltaSeconds, Points)'),
+                        self.update.index('WheelMotion.Advance(Sample)'))
 
     def test_all_visible_parts_share_travel_without_shared_roll(self):
         for token in ('Mount.Z + Pose.SuspensionOffsetCm', 'Wheels[Index]->SetRelativeLocation(WheelCenter)',
