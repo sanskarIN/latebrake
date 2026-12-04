@@ -70,4 +70,19 @@ inline HudVerticalPlan CalculateHudVerticalPlan(
     }
     return {true, maxLines, saveY, outcomeY, footerY};
 }
+// Reserve two ordinary row slots for lap/gate and the authoritative clock.
+// Informational headings and telemetry may never crowd out these readouts
+// on minimum-size touch screens. The ribbon consumes exactly the same two
+// reservations when its measured geometry fits. This is presentation-only.
+inline constexpr int HudCriticalTimingRows = 2;
+inline bool CanDrawHudTelemetryLine(const HudVerticalPlan& plan, int drawn,
+    bool essentialTiming, bool timingCommitted) noexcept
+{
+    if (!plan.Valid || plan.MaxTelemetryLines < 0 ||
+        plan.MaxTelemetryLines > 80 || drawn < 0 ||
+        drawn >= plan.MaxTelemetryLines)
+        return false;
+    return essentialTiming || timingCommitted ||
+        drawn < plan.MaxTelemetryLines - HudCriticalTimingRows;
+}
 } // namespace latebrake

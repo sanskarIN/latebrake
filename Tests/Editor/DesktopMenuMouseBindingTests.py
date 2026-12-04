@@ -125,8 +125,10 @@ class DesktopMenuMouseBindingTests(unittest.TestCase):
         self.assertIn("MouseMenu, CursorX, CursorY, MenuAvailability)",
                       self.hud)
         self.assertIn("Button.Action, MenuAvailability", self.hud)
-        self.assertIn("const bool Hover = Enabled &&", self.hud)
-        self.assertIn("!Enabled ? DisabledLabel", self.hud)
+        self.assertIn("const bool Actionable = Enabled &&", self.hud)
+        self.assertIn("const bool Hover = Actionable &&", self.hud)
+        self.assertIn("!Actionable ? DisabledLabel", self.hud)
+        self.assertIn("!Primary || MenuPresentation.HasPrimaryAction", self.hud)
         self.assertIn('TEXT("MENU PAGE %d/%d")', self.hud)
         for source_marker in (
             "visiblePage == MenuPage::Closed",
@@ -138,6 +140,23 @@ class DesktopMenuMouseBindingTests(unittest.TestCase):
             self.assertIn(source_marker, self.policy)
         self.assertNotIn("Mode->MenuActivate(", self.hud)
         self.assertNotIn("Mode->MenuNext(", self.hud)
+
+    def test_context_action_captions_use_real_button_geometry(self):
+        for marker in (
+            '#include "UI/MenuActionPresentation.h"',
+            '#include "UI/HudButtonCaptionFit.h"',
+            "DescribeMenuPage(Mode->GetMenuPage())",
+            "Caption = MenuPresentation.Primary;",
+            "FitHudButtonCaption(",
+            "GetTextSize(bShort ? Short : Full, W, H, Font,",
+            "if (Fit.Valid)",
+            "DrawText(Fit.ShortCaption ? Short : Full, Color,",
+            "DrawMenuCaption(Button.Bounds, Caption,",
+            "DrawMenuCaption({Rect.X, Rect.Y, Rect.Width, Rect.Height},",
+        ):
+            self.assertIn(marker, self.hud)
+        self.assertIn("MenuActionPresentationTests.cpp", self.cmake)
+        self.assertIn("NAME MenuActionPresentation", self.cmake)
 
     def test_bounded_pure_test_policy(self):
         for term in ("touchUI || !menuOpen || layout.Compact",

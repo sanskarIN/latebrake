@@ -76,7 +76,11 @@ class HandbrakeBindingTests(unittest.TestCase):
     def test_one_hud_row_and_no_score_authority(self):
         self.assertIn('Car->IsHandbrakeHeld() && !bCompact', self.hud)
         self.assertIn('SpeedLine + TEXT(" | HANDBRAKE")', self.hud)
-        self.assertIn('Line(FString::Printf(TEXT("TIME  %02d:%05.2f")', self.hud)
+        # New timing ribbon replaces the two legacy rows only when every
+        # essential value fits. The fallback still draws authoritative TIME.
+        self.assertIn("latebrake::ReadHudTimingClock(Race.GetElapsedSeconds())", self.hud)
+        self.assertIn("if (!bTimingRibbonDrawn)", self.hud)
+        self.assertIn('TEXT("TIME  %02d:%02d.%02d")', self.hud)
         for forbidden in ('RaceProgress', 'SaveGame', 'AwardCredits',
                           'PassCheckpoint', 'UCLASS(', 'SetPhysicsLinearVelocity'):
             self.assertNotIn(forbidden, self.policy)

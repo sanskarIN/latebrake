@@ -106,6 +106,52 @@ int main()
     Check(!CalculateHudVerticalPlan(1280.0, 720.0, corrupt, false).Valid,
           "invalid scaling rejected");
 
+    // A minimum touch viewport can fit only a handful of rows. Even with
+    // verbose warnings, two physical slots remain for lap/gate and time.
+    const auto tiny = CalculateHudVerticalPlan(
+        240.0, 240.0, CalculateHudLayout(240.0, 240.0), true);
+    Check(tiny.Valid && tiny.MaxTelemetryLines >= HudCriticalTimingRows,
+          "smallest supported touch layout reserves essential timing");
+    for (int maxLines = 2; maxLines <= 80; ++maxLines)
+    {
+        auto policy = tiny;
+        policy.MaxTelemetryLines = maxLines;
+        for (int used = 0; used < maxLines; ++used)
+        {
+            Check(CanDrawHudTelemetryLine(policy, used, false, false) ==
+                    (used < maxLines - HudCriticalTimingRows),
+                  "optional lines cannot consume two priority slots");
+            Check(CanDrawHudTelemetryLine(policy, used, true, false),
+                  "both essential rows retain priority through final slot");
+            Check(CanDrawHudTelemetryLine(policy, used, false, true),
+                  "optional telemetry resumes after the timing block");
+        }
+        Check(!CanDrawHudTelemetryLine(policy, maxLines, true, true),
+              "no priority flag bypasses the physical viewport cap");
+    }
+    int visible = 0;
+    for (int requested = 0; requested < 100; ++requested)
+        if (CanDrawHudTelemetryLine(tiny, visible, false, false)) ++visible;
+    Check(visible == tiny.MaxTelemetryLines - HudCriticalTimingRows,
+          "warnings and brand cannot crowd lap and time from 240px viewport");
+    Check(CanDrawHudTelemetryLine(tiny, visible, true, false),
+          "gate progress is admitted after optional saturation");
+    ++visible;
+    Check(CanDrawHudTelemetryLine(tiny, visible, true, false),
+          "clock is admitted as the final row even after warnings");
+    ++visible;
+    Check(!CanDrawHudTelemetryLine(tiny, visible, false, true),
+          "after critical rows physical capacity still wins");
+    auto malformed = tiny;
+    malformed.MaxTelemetryLines = 81;
+    Check(!CanDrawHudTelemetryLine(malformed, 0, true, false),
+          "impossible excessive budget rejected");
+    Check(!CanDrawHudTelemetryLine(tiny, -1, true, false),
+          "negative consumed row count rejected");
+    malformed = tiny;
+    malformed.Valid = false;
+    Check(!CanDrawHudTelemetryLine(malformed, 0, true, false),
+          "invalid viewport never authorizes rendering");
     std::cout << "HUD vertical budget tests passed (portable C++20).\n";
     return EXIT_SUCCESS;
 }

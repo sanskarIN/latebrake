@@ -80,9 +80,10 @@ class CameraPresetBindingTests(unittest.TestCase):
 
     def test_live_race_hud_label_after_authoritative_clock(self):
         self.assertIn("CameraViewName(Car->GetCameraView())", self.hud)
+        self.assertIn("if (!bTimingRibbonDrawn)", self.hud)
         live = self.hud[self.hud.index("const auto Line = [&]"):]
         self.assertLess(
-            live.index('TEXT("TIME  %02d:%05.2f")'),
+            live.index('const auto TimingClock = latebrake::ReadHudTimingClock(Race.GetElapsedSeconds())'),
             live.index('TEXT("CAMERA %s | C TO CYCLE")'))
         self.assertIn("if (!bCompact)", live)
 

@@ -3,6 +3,75 @@ project(LatebrakePortableTests LANGUAGES CXX)
 
 enable_testing()
 
+# Offline wheel-assembly inspection: uses the same tyre, swept alloy and
+# stationary brake-caliper geometry as the runtime, but does NOT certify Unreal.
+add_executable(latebrake_wheel_assembly_obj_preview_tests WheelAssemblyObjPreviewTests.cpp)
+target_include_directories(latebrake_wheel_assembly_obj_preview_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_wheel_assembly_obj_preview_tests PRIVATE cxx_std_20)
+add_executable(latebrake_wheel_assembly_obj_preview ../../Tools/WheelAssemblyObjPreview.cpp)
+target_include_directories(latebrake_wheel_assembly_obj_preview PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_wheel_assembly_obj_preview PRIVATE cxx_std_20)
+if(MSVC)
+    target_compile_options(latebrake_wheel_assembly_obj_preview_tests PRIVATE /W4 /WX)
+    target_compile_options(latebrake_wheel_assembly_obj_preview PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_wheel_assembly_obj_preview_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    target_compile_options(latebrake_wheel_assembly_obj_preview PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME WheelAssemblyObjPreview COMMAND latebrake_wheel_assembly_obj_preview_tests)
+
+# Render-only world-position continuity: invalid samples and teleports may
+# freeze the decorative wheel quartet, never change gameplay authority.
+add_executable(latebrake_wheel_motion_continuity_tests WheelMotionContinuityTests.cpp)
+target_include_directories(latebrake_wheel_motion_continuity_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_wheel_motion_continuity_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_wheel_motion_continuity_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_wheel_motion_continuity_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME WheelMotionContinuity COMMAND latebrake_wheel_motion_continuity_tests)
+
+add_executable(latebrake_main_destination_pointer_tests HudMainDestinationPointerTests.cpp)
+target_include_directories(latebrake_main_destination_pointer_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_main_destination_pointer_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_main_destination_pointer_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_main_destination_pointer_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME HudMainDestinationPointer COMMAND latebrake_main_destination_pointer_tests)
+
+add_executable(latebrake_garage_overview_tests HudGarageOverviewTests.cpp)
+target_include_directories(latebrake_garage_overview_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_garage_overview_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_garage_overview_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_garage_overview_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME HudGarageOverview COMMAND latebrake_garage_overview_tests)
+
+add_executable(latebrake_main_destination_grid_tests HudMainDestinationGridTests.cpp)
+target_include_directories(latebrake_main_destination_grid_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_main_destination_grid_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_main_destination_grid_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_main_destination_grid_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME HudMainDestinationGrid COMMAND latebrake_main_destination_grid_tests)
+
+add_executable(latebrake_hud_timing_ribbon_tests HudTimingRibbonTests.cpp)
+target_include_directories(latebrake_hud_timing_ribbon_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_hud_timing_ribbon_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_hud_timing_ribbon_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_hud_timing_ribbon_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME HudTimingRibbon COMMAND latebrake_hud_timing_ribbon_tests)
+
 add_executable(latebrake_race_tests
     RaceProgressTests.cpp
     ../../Source/Latebrake/Private/Racing/RaceProgress.cpp
@@ -20,6 +89,16 @@ else()
 endif()
 
 add_test(NAME RaceProgress COMMAND latebrake_race_tests)
+
+add_executable(latebrake_hud_touch_pad_tests HudTouchPadPresentationTests.cpp)
+target_include_directories(latebrake_hud_touch_pad_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_hud_touch_pad_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_hud_touch_pad_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_hud_touch_pad_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME HudTouchPadPresentation COMMAND latebrake_hud_touch_pad_tests)
 
 # New source-only bounded replay timing; does not play ghost frames in Unreal.
 add_executable(latebrake_portable_replay_delta_tests PortableReplayDeltaTraceTests.cpp)
@@ -939,6 +1018,17 @@ else()
 endif()
 add_test(NAME HudMenuVerticalPlan COMMAND latebrake_hud_menu_vertical_tests)
 
+# Context-specific menu actions shared by desktop and touch UI.
+add_executable(latebrake_menu_action_presentation_tests MenuActionPresentationTests.cpp)
+target_include_directories(latebrake_menu_action_presentation_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_menu_action_presentation_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_menu_action_presentation_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_menu_action_presentation_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME MenuActionPresentation COMMAND latebrake_menu_action_presentation_tests)
+
 # v0.5.69: bounded Results/Career/Garage menu detail pagination.
 add_executable(latebrake_menu_detail_pager_tests MenuDetailPagerTests.cpp)
 target_include_directories(latebrake_menu_detail_pager_tests PRIVATE ../../Source/Latebrake/Public)
@@ -1102,6 +1192,82 @@ else()
     target_compile_options(latebrake_wheel_visual_motion_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 add_test(NAME WheelVisualMotion COMMAND latebrake_wheel_visual_motion_tests)
+
+# Independent measured wheel articulation; no tire-contact or force authority.
+add_executable(latebrake_four_corner_visual_motion_tests FourCornerVisualMotionTests.cpp)
+target_include_directories(latebrake_four_corner_visual_motion_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_four_corner_visual_motion_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_four_corner_visual_motion_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_four_corner_visual_motion_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME FourCornerVisualMotion COMMAND latebrake_four_corner_visual_motion_tests)
+
+# Original render-only wheel geometry, no Unreal SDK required.
+add_executable(latebrake_detailed_wheel_mesh_tests DetailedWheelMeshTests.cpp)
+target_include_directories(latebrake_detailed_wheel_mesh_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_detailed_wheel_mesh_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_detailed_wheel_mesh_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_detailed_wheel_mesh_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME DetailedWheelMesh COMMAND latebrake_detailed_wheel_mesh_tests)
+
+# Original tread geometry and independent wheel-animation compatibility.
+add_executable(latebrake_treaded_wheel_mesh_tests TreadedWheelMeshTests.cpp)
+target_include_directories(latebrake_treaded_wheel_mesh_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_treaded_wheel_mesh_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_treaded_wheel_mesh_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_treaded_wheel_mesh_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME TreadedWheelMesh COMMAND latebrake_treaded_wheel_mesh_tests)
+
+# Render-only fixed caliper geometry and full swept wheel clearance.
+add_executable(latebrake_fixed_brake_caliper_tests FixedBrakeCaliperMeshTests.cpp)
+target_include_directories(latebrake_fixed_brake_caliper_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_fixed_brake_caliper_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_fixed_brake_caliper_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_fixed_brake_caliper_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME FixedBrakeCaliper COMMAND latebrake_fixed_brake_caliper_tests)
+
+# Independent render-only suspension travel and lifecycle regression tests.
+add_executable(latebrake_visual_suspension_tests VisualSuspensionTravelTests.cpp)
+target_include_directories(latebrake_visual_suspension_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_visual_suspension_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_visual_suspension_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_visual_suspension_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME VisualSuspensionTravel COMMAND latebrake_visual_suspension_tests)
+
+# Speed-dependent visual-only wheel representation and swept geometry.
+add_executable(latebrake_wheel_speed_presentation_tests WheelSpeedPresentationTests.cpp)
+target_include_directories(latebrake_wheel_speed_presentation_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_wheel_speed_presentation_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_wheel_speed_presentation_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_wheel_speed_presentation_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME WheelSpeedPresentation COMMAND latebrake_wheel_speed_presentation_tests)
+
+add_executable(latebrake_wheel_surface_materials_tests WheelSurfaceMaterialsTests.cpp)
+target_include_directories(latebrake_wheel_surface_materials_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_wheel_surface_materials_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_wheel_surface_materials_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_wheel_surface_materials_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME WheelSurfaceMaterials COMMAND latebrake_wheel_surface_materials_tests)
 
 # Physical player-aware AI caution: no Unreal SDK, no race placement changes.
 add_executable(latebrake_rival_traffic_awareness_tests RivalTrafficAwarenessTests.cpp)

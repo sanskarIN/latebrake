@@ -28,32 +28,37 @@ class HudVerticalPlanBindingTests(unittest.TestCase):
         self.assertIn("DrawnTelemetryLines >= VerticalPlan.MaxTelemetryLines",
                       self.hud)
         self.assertIn("++DrawnTelemetryLines;", self.hud)
+        self.assertIn("CanDrawHudTelemetryLine(VerticalPlan, DrawnTelemetryLines,", self.hud)
+        self.assertIn("bool bCriticalTimingCommitted = false;", self.hud)
+        self.assertIn("bCriticalTimingCommitted = true;", self.hud)
         self.assertIn("Content.IsEmpty()", self.hud)
         self.assertEqual(self.hud.count("const auto Line = [&]"), 1)
         self.assertLess(self.hud.index("CalculateHudVerticalPlan("),
                         self.hud.index("const auto Line = [&]"))
         self.assertNotIn("const float FooterY = FMath::Max(Y + 3.f", self.hud)
         self.assertIn("VerticalPlan.FooterY", self.hud)
+        self.assertIn("HudCriticalTimingRows = 2", self.plan)
+        self.assertIn("drawn < plan.MaxTelemetryLines - HudCriticalTimingRows", self.plan)
 
     def test_essential_lap_and_clock_precede_optional_telemetry(self):
         hud = self.hud
         for marker in ("LAP  %d / %d  |  GATE  %d / %d",
-                       "TIME  %02d:%05.2f",
+                       "TIME  %02d:%02d.%02d",
                        "NEXT GATE %.0fm | %s", "DRIVE DATA",
                        "RivalRelativeMotionHint.Update("):
             self.assertIn(marker, hud)
-        self.assertEqual(hud.count('TEXT("TIME  %02d:%05.2f")'), 1)
+        self.assertEqual(hud.count('TEXT("TIME  %02d:%02d.%02d")'), 1)
         self.assertEqual(hud.count('TEXT("LAP  %d / %d  |  GATE  %d / %d")'), 1)
         self.assertLess(hud.index("LAP  %d / %d"),
                         hud.index("RivalRelativeMotionHint.Update("))
-        self.assertLess(hud.index("TIME  %02d:%05.2f"),
+        self.assertLess(hud.index("TIME  %02d:%02d.%02d"),
                         hud.index("RivalProximityHint.Update("))
         # The Results menu now also reads sampled driving stats.
         # This ordering guard checks only the *live* HUD `Line` pipeline,
         # not the earlier paused Results branch.
         racing_hud = hud[hud.index("const auto Line = [&]"):]
         self.assertLess(
-            racing_hud.index("TIME  %02d:%05.2f"),
+            racing_hud.index("TIME  %02d:%02d.%02d"),
             racing_hud.index("DrivingStats.Get") if
             "DrivingStats.Get" in racing_hud else
             racing_hud.index("GetDrivingStats()"))

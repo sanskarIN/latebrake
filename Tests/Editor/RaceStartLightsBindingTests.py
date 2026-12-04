@@ -105,6 +105,7 @@ class RaceStartLightsBindingTests(unittest.TestCase):
 
     def test_hud_displays_truthful_phase_after_official_clock(self):
         hud = self.hud[self.hud.index("const auto Line = [&]"):]
+        self.assertIn("if (!bTimingRibbonDrawn)", self.hud)
         for x in (
             "GetRaceStartPhase()", "RaceStartPhase::Three",
             "RaceStartPhase::Two", "RaceStartPhase::One",
@@ -113,7 +114,7 @@ class RaceStartLightsBindingTests(unittest.TestCase):
             'TEXT("START LIGHTS  1")', 'TEXT("GO!")',
         ):
             self.assertIn(x, hud)
-        self.assertLess(hud.index('TEXT("TIME  %02d:%05.2f")'),
+        self.assertLess(hud.index('const auto TimingClock = latebrake::ReadHudTimingClock(Race.GetElapsedSeconds())'),
                         hud.index('TEXT("START LIGHTS  3")'))
         self.assertIn("Line(TEXT(\"GO!\"), Accent, true)", hud)
 

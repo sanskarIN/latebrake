@@ -68,6 +68,7 @@ class DriftComboBindingTests(unittest.TestCase):
 
     def test_source_hud_never_changes_rewards(self):
         self.assertIn("Car->GetDriftMeter()", self.hud)
+        self.assertIn("if (!bTimingRibbonDrawn)", self.hud)
         self.assertIn('TEXT("ARCADE DRIFT SCORE (NO CREDITS)")', self.hud)
         self.assertIn('TEXT("DRIFT %.0f pts | x%.2f | %.1fs")', self.hud)
         self.assertIn("Drift.GetCurrentComboPoints()", self.hud)
@@ -76,7 +77,7 @@ class DriftComboBindingTests(unittest.TestCase):
         self.assertIn("bCompact && Car->GetDriftMeter().HasActiveCombo()",
                       self.hud)
         live = self.hud[self.hud.index("const auto Line = [&]"):]
-        self.assertLess(live.index('TEXT("TIME  %02d:%05.2f")'),
+        self.assertLess(live.index('const auto TimingClock = latebrake::ReadHudTimingClock(Race.GetElapsedSeconds())'),
                         live.index('TEXT("DRIFT %.0f | x%.2f")'))
         self.assertIn("DrawnTelemetryLines >= VerticalPlan.MaxTelemetryLines",
                       self.hud)

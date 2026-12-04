@@ -13,7 +13,12 @@ class VehicleRearLampBindingTests(unittest.TestCase):
     def test_root_and_all_attached_visuals_share_one_scale(self):
         self.assertIn('#include "Vehicles/VehicleRearLampLayout.h"',self.pawn)
         for axis in "XYZ":
-            self.assertEqual(self.pawn.count("latebrake::VehicleRootScale"+axis),4)
+            # Additional visual articulation methods legitimately reuse the
+            # original chassis scale; do not pin this to a file-wide count.
+            self.assertGreaterEqual(self.pawn.count("latebrake::VehicleRootScale"+axis),4)
+        self.assertIn("FVector(Mount.X, Mount.Y, Mount.Z) / RootScale", self.pawn)
+        self.assertIn("Mount.Z + Pose.SuspensionOffsetCm", self.pawn)
+        self.assertIn("Caliper->SetRelativeLocation(WheelCenter)", self.pawn)
         self.assertIn("Chassis->SetRelativeScale3D(RootScale);",self.pawn)
         self.assertIn("Component->SetRelativeLocation(RelativeLocation / RootScale);",self.pawn)
         self.assertNotIn("FVector(-385.f",self.pawn)

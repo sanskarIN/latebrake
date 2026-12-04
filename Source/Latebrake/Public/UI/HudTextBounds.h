@@ -59,7 +59,8 @@ inline HudTextBounds CalculateHudTextBounds(
 // Full length means keep the original. -1 means even the suffix cannot
 // fit, and the caller must not draw a glyph. A callback evaluates the
 // actual font measurement of "source prefix + suffix" (not a guessed
-// monospaced character count). Binary search needs <= log2(n) probes.
+// monospaced character count). Binary search uses at most one validation
+// probe plus logarithmically many prefix probes.
 template<typename MeasurePrefixWithSuffix>
 int ChooseHudTextPrefix(
     int length, double maxWidth, double fullWidth,

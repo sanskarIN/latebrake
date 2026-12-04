@@ -1547,6 +1547,9 @@ void ALatebrakeRaceGameMode::ToggleRacePause()
 
 void ALatebrakeRaceGameMode::PauseForAppInterruption()
 {
+    // Invalidate the last rendered main-card receipt even when the race
+    // focus guard ignores an interruption while a menu is already open.
+    Menu.InvalidatePresentation();
     // An open menu intentionally bypasses race suspension. A purchase
     // approval must nevertheless expire on every delivered focus loss.
     // Do this before the race guard can return Ignored.
@@ -1594,6 +1597,17 @@ void ALatebrakeRaceGameMode::MenuPrevious()
     Menu.Previous();
 }
 
+bool ALatebrakeRaceGameMode::TryOpenMainMenuCard(
+    latebrake::MenuPage Destination, std::uint64_t ExpectedRevision)
+{
+    if (!HasLocalPlayerDriver() || IsFocusLossGuardActive() ||
+        !Menu.OpenPresentedMainDestination(Destination, ExpectedRevision)) return false;
+    // Navigation only. No start, resume, purchase or save can be dispatched
+    // by the card click; those retain their existing page-specific action.
+    GaragePurchaseConfirm.Reset();
+    return true;
+}
+
 void ALatebrakeRaceGameMode::MenuActivate()
 {
     if (!Menu.IsOpen()) return;
@@ -1601,7 +1615,9 @@ void ALatebrakeRaceGameMode::MenuActivate()
     const latebrake::MenuPage Page = Menu.Current();
     if (Page == latebrake::MenuPage::Main)
     {
-        Menu.Open(latebrake::MenuPage::QuickRace);
+        // Opening a destination is navigation only. A second explicit
+        // activation on that page retains the existing gameplay authority.
+        Menu.Open(Menu.MainDestination());
     }
     else if (Page == latebrake::MenuPage::QuickRace)
     {
@@ -1716,6 +1732,9 @@ FString ALatebrakeRaceGameMode::GetCareerEventName() const
 
 void ALatebrakeRaceGameMode::CycleCareerEvent()
 {
+    // Main-menu browsing changes only its destination focus, not a
+    // career event or active race. The same existing device bindings apply.
+    if (Menu.BrowseMainDestination()) return;
     // Reuse the existing Browse control across keyboard, gamepad and touch.
     // Changing a pending tier never touches the AI in the *active* race,
     // allowing a player to preview choices safely while the menu is open.

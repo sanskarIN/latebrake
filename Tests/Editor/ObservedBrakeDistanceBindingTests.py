@@ -64,11 +64,12 @@ class ObservedBrakeDistanceBindingTests(unittest.TestCase):
 
     def test_estimate_only_on_noncompact_hud_after_authoritative_race_clock(self):
         live = self.hud.split("const auto Line = [&]", 1)[1]
+        self.assertIn("if (!bTimingRibbonDrawn)", self.hud)
         self.assertIn("Car->GetObservedBrakeDistance().HasLiveEstimate()", live)
         self.assertIn("BRAKE DIST EST %.0f m (CURRENT RATE)", live)
         self.assertIn("BRAKE DIST EST %.0f ft (CURRENT RATE)", live)
         self.assertIn("!bCompact", live)
-        self.assertLess(live.index('TEXT("TIME  %02d:%05.2f")'),
+        self.assertLess(live.index('const auto TimingClock = latebrake::ReadHudTimingClock(Race.GetElapsedSeconds())'),
                         live.index('TEXT("BRAKE DIST EST %.0f m'))
         self.assertIn("Mode->UsesMilesPerHour()", live)
 

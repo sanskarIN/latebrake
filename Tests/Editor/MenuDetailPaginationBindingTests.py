@@ -43,8 +43,10 @@ class MenuDetailPaginationBindingTests(unittest.TestCase):
             "DetailWindow.HasPrevious || DetailWindow.HasNext",
             "DETAIL PAGE %d/%d | UP/DOWN",
             "MenuPager.Next();", "MenuPager.Previous();", "MenuPager.Reset();",
-            "DrawMenuPad(Pads.Restart, TEXT(\"UP\"));",
-            "DrawMenuPad(Pads.Recover, TEXT(\"DOWN\"));",
+            "DrawMenuPad(Pads.Restart, latebrake::PreviousDetailCaption);",
+            "DrawMenuPad(Pads.Recover, latebrake::NextDetailCaption);",
+            "DrawMenuPad(Pads.CareerNext, latebrake::NextMenuCaption);",
+            "DrawMenuPad(Pads.CareerStart, MenuPresentation.Primary,",
             "MenuPlan.SaveWarningY",
         ):
             self.assertIn(mark, self.hud)
