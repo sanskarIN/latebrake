@@ -35,7 +35,7 @@ function fixture(){
       getReleaseByTag:async()=>{seen.releaseReads++;return missing();},
     },
     checks:{
-      listForRef:async()=>{seen.checks++;return {data:{check_runs:checks()}};},
+      listForRef:async()=>{seen.checks++;return {data:{total_count:checks().length,check_runs:checks()}};},
     },
     git:{
       getRef:async()=>{seen.tagReads++;return missing();},
@@ -73,7 +73,7 @@ test('read-only owner audit accepts exact protected-main candidate',async()=>{
   assert.equal(result.sourceOnly,true);
   assert.equal(result.nativeUnrealQualified,false);
   assert.equal(result.publicationAuthorized,false);
-  assert.deepEqual(seen,{branches:1,checks:1,tagReads:1,releaseReads:1,writes:0});
+  assert.deepEqual(seen,{branches:2,checks:1,tagReads:1,releaseReads:1,writes:0});
 });
 for(const [name,change,error] of [
   ['wrong actor',(f)=>{f.context.actor='other';},/owner-dispatched/],
@@ -126,3 +126,101 @@ for(const [name,mutate] of [
     assert.throws(()=>gate.validateMetrics(m));
   });
 }
+
+
+test('deny conflicting current check regardless of result order',()=>{
+  for(const conclusion of ['failure','cancelled','neutral','skipped',null]){
+    const original=checks();
+    const conflict={...original[0],id:101,
+      status:conclusion===null?'in_progress':'completed',conclusion};
+    for(const runs of [[...original,conflict],[conflict,...original]]){
+      assert.throws(()=>gate.validateChecks(runs,SHA),/Missing successful/);
+    }
+  }
+});
+
+test('unrelated check identity cannot mask or invalidate a required check',()=>{
+  const original=checks();
+  assert.equal(gate.validateChecks([...original,
+    {...original[0],head_sha:'b'.repeat(40),conclusion:'failure'},
+    {...original[0],app:{slug:'other'},conclusion:'failure'},
+  ],SHA),true);
+});
+
+test('deny coerced and newline-terminated candidate values before API access',async()=>{
+  for(const candidateSha of [[SHA],SHA+'\n',SHA.toUpperCase(),null]){
+    const f=fixture();
+    await assert.rejects(()=>gate.inspectReadiness({
+      ...f,candidateSha,notes,metrics:metrics(),
+    }),/lowercase 40-character SHA/);
+    assert.equal(f.seen.branches,0);
+  }
+});
+
+test('check pagination finds required checks on later pages',async()=>{
+  const f=fixture();
+  const noise=Array.from({length:100},(_,i)=>({id:100+i,name:'unrelated'}));
+  const required=checks();
+  const pages=[];
+  f.github.rest.checks.listForRef=async args=>{
+    pages.push(args.page);
+    assert.equal(args.filter,'latest');
+    assert.equal(args.ref,SHA);
+    return {data:{total_count:106,check_runs:args.page===1?noise:required}};
+  };
+  assert.equal((await gate.inspectReadiness({...f,candidateSha:SHA,
+    notes,metrics:metrics()})).ready,true);
+  assert.deepEqual(pages,[1,2]);
+});
+
+for(const [name,listing,error] of [
+  ['missing count',()=>({check_runs:checks()}),/Invalid or oversized/],
+  ['oversized',()=>({total_count:2001,check_runs:[]}),/Invalid or oversized/],
+  ['incomplete',()=>({total_count:7,check_runs:checks()}),/Incomplete/],
+  ['duplicate ID',()=>({total_count:7,check_runs:[...checks(),checks()[0]]}),/repeated/],
+  ['too many results',()=>({total_count:5,check_runs:checks()}),/exceeds/],
+  ['changing count',page=>({total_count:page===1?106:107,
+    check_runs:page===1?Array.from({length:100},(_,i)=>({id:100+i})):checks()}),/changed/],
+]){
+  test('reject '+name+' check listing before tag lookup',async()=>{
+    const f=fixture();
+    f.github.rest.checks.listForRef=async({page})=>({data:listing(page)});
+    await assert.rejects(()=>gate.inspectReadiness({...f,candidateSha:SHA,
+      notes,metrics:metrics()}),error);
+    assert.equal(f.seen.tagReads,0);
+  });
+}
+
+test('deny a main movement while inspecting checks and release identity',async()=>{
+  const f=fixture();
+  let reads=0;
+  f.github.rest.repos.getBranch=async()=>({data:{protected:true,
+    commit:{sha:++reads===1?SHA:'b'.repeat(40)}}});
+  await assert.rejects(()=>gate.inspectReadiness({...f,candidateSha:SHA,
+    notes,metrics:metrics()}),/current protected-main head/);
+  assert.equal(reads,2);
+});
+
+test('dispatch input is validated before checkout and never interpolated in shell',()=>{
+  const workflow=fs.readFileSync(path.join(__dirname,
+    '../../.github/workflows/audit-v060-source-readiness.yml'),'utf8');
+  const validation=workflow.indexOf('Validate candidate input before checkout');
+  assert.ok(validation>=0&&validation<workflow.indexOf('uses: actions/checkout'));
+  assert.ok(workflow.includes('[[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]'));
+  assert.ok(workflow.includes('test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"'));
+  assert.doesNotMatch(workflow,/^\s*run:.*\$\{\{.*inputs\.candidate_sha/m);
+});
+
+
+test('protected main is checked before candidate code and failing metrics stay visible',()=>{
+  const workflow=fs.readFileSync(path.join(__dirname,
+    '../../.github/workflows/audit-v060-source-readiness.yml'),'utf8');
+  const preflight=workflow.indexOf('Verify protected-main pin before running candidate code');
+  const checkout=workflow.indexOf('uses: actions/checkout');
+  assert.ok(preflight>=0&&preflight<checkout);
+  const source=workflow.slice(preflight,checkout);
+  assert.ok(source.includes("branch: 'main'"));
+  assert.ok(source.includes('main?.protected !== true || main?.commit?.sha !== candidate'));
+  assert.ok(source.includes('core.setFailed('));
+  assert.match(workflow,/shell: bash\n        run: python3 scripts\/MeasureSourceScale\.py --json --require-milestone \| tee v060-source-metrics\.json/);
+});
