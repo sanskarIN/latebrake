@@ -171,8 +171,7 @@ inline bool WriteWheelAssemblyMtl(std::ostream& out)
           << "# Static source-colour preview, NOT Unreal PBR material proof\n";
     for (std::size_t i = 0; i < Names.size(); ++i)
     {
-        const auto& surface = *wheelmaterials::Find(
-            static_cast<wheelmaterials::Surface>(i));
+        const auto& surface = *wheelmaterials::Find(PaletteSlots[i]);
         draft << "newmtl " << Names[i] << '\n'
               << "Ka 0.000000 0.000000 0.000000\n"
               << "Kd " << surface.R << ' ' << surface.G << ' '
