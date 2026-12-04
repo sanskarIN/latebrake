@@ -58,6 +58,7 @@ class HudMenuVerticalBindingTests(unittest.TestCase):
             "touchUI && !touch.Valid",
             "touchUI ? touch.Steering.Y : height",
             "step = 28.0 * layout.Scale",
+            "step < 1.0",
             "saveY + step > bottom",
             "std::isfinite(rows)",
             "static_cast<int>(std::min(rows, 89.0)) + 1",
