@@ -55,7 +55,14 @@ void CheckGeometry(wm::Quality q)
         Check(swept.Metal.Indices[i]==original.Indices[i],"identical rim and hub indices");
     const auto oldCount=original.Indices.size()/3;
     const auto newCount=(swept.Metal.Indices.size()+swept.Bands.Indices.size())/3;
-    Check(newCount<=oldCount*2,"bounded rendering overhead");
+    // Prior swept bands actually used MORE source alloy triangles at
+    // standard/detail quality than sharp spokes. Bound both vertex and
+    // triangle cost so an aliasing visual proxy stays geometry-cheaper.
+    Check(swept.Metal.Vertices.size() + swept.Bands.Vertices.size() <
+          original.Vertices.size(), "swept alloy uses fewer vertices than sharp alloy");
+    Check(newCount < oldCount, "swept alloy uses fewer triangles than sharp alloy");
+    Check(wm::SweepRadialSegments(q) >= 16 && wm::SweepRadialSegments(q) <= 23,
+          "coverage tessellation stays inside the audited budget");
     auto bad=swept.Bands;
     bad.Indices[0]=std::numeric_limits<std::uint32_t>::max();
     Check(!wm::ValidateSweepSection(bad,true),"reject invalid index");

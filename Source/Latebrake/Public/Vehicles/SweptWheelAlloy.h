@@ -33,9 +33,12 @@ inline int SweepRadialSegments(Quality quality) noexcept
 {
     switch(quality)
     {
-    case Quality::Compact:return 24;
-    case Quality::Standard:return 32;
-    case Quality::Detail:return 48;
+    // A symmetric motion-average should cost less geometry than the
+    // discrete 5-spoke/lug original at every detail level. Unlike the
+    // original rim, these four annuli need only 16-22 radial intervals.
+    case Quality::Compact:return 16;
+    case Quality::Standard:return 20;
+    case Quality::Detail:return 22;
     default:return 0;
     }
 }
@@ -87,8 +90,9 @@ inline SweptWheelAlloy BuildSweptWheelAlloy(Quality quality)
     SweptWheelAlloy result;
     const int segments=SweepRadialSegments(quality);
     if(!segments)return result;
-    // Keep the unchanging rim/hub and use high angular resolution only
-    // on the rotationally symmetric substitute. No per-frame mesh work.
+    // Keep the original sharp rim/hub tessellation untouched; simplify
+    // only the rotationally symmetric spoke-coverage annuli. No per-tick
+    // mesh work and no GPU material changes occur at speed transitions.
     Lathe(result.Metal,RimProfile,RadialSegments(quality),false);
     Lathe(result.Metal,HubProfile,RadialSegments(quality),false);
     for(const auto& positive:{SweepInnerProfile,SweepOuterProfile})
