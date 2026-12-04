@@ -3,6 +3,23 @@ project(LatebrakePortableTests LANGUAGES CXX)
 
 enable_testing()
 
+# Offline wheel-assembly inspection: uses the same tyre, swept alloy and
+# stationary brake-caliper geometry as the runtime, but does NOT certify Unreal.
+add_executable(latebrake_wheel_assembly_obj_preview_tests WheelAssemblyObjPreviewTests.cpp)
+target_include_directories(latebrake_wheel_assembly_obj_preview_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_wheel_assembly_obj_preview_tests PRIVATE cxx_std_20)
+add_executable(latebrake_wheel_assembly_obj_preview ../../Tools/WheelAssemblyObjPreview.cpp)
+target_include_directories(latebrake_wheel_assembly_obj_preview PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_wheel_assembly_obj_preview PRIVATE cxx_std_20)
+if(MSVC)
+    target_compile_options(latebrake_wheel_assembly_obj_preview_tests PRIVATE /W4 /WX)
+    target_compile_options(latebrake_wheel_assembly_obj_preview PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_wheel_assembly_obj_preview_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    target_compile_options(latebrake_wheel_assembly_obj_preview PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME WheelAssemblyObjPreview COMMAND latebrake_wheel_assembly_obj_preview_tests)
+
 # Render-only world-position continuity: invalid samples and teleports may
 # freeze the decorative wheel quartet, never change gameplay authority.
 add_executable(latebrake_wheel_motion_continuity_tests WheelMotionContinuityTests.cpp)
