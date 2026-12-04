@@ -98,5 +98,53 @@ int main()
         }
         Check(tracker.Observe(seconds, points), "100k bounded independent corner frames");
     }
-    std::cout << "WheelMotionContinuity passed: 100000 randomized frames and invalid/teleport cases\n";
+    // Repeated recovery is more demanding than one discontinuity: no stale
+    // witness may survive a jump, even after millions of valid corner frames.
+    // The seed makes this portable and reproducible across compilers.
+    std::mt19937_64 longRunRng(0x6E6574776F726B21ULL);
+    std::uniform_real_distribution<double> longDt(1.0/240.0, 1.0/20.0);
+    std::uniform_real_distribution<double> longSpeed(0.0, 18000.0);
+    std::uniform_real_distribution<double> longDirection(-1.0, 1.0);
+    points = Points(122, 0);
+    tracker.Reset();
+    Check(tracker.Observe(0.01, points), "long-run fixture seeded");
+    int verifiedNormal = 0;
+    int verifiedDiscontinuities = 0;
+    for (int frame = 0; frame < 2000000; ++frame)
+    {
+        const double seconds = longDt(longRunRng);
+        for (auto& point : points)
+        {
+            const double v = longSpeed(longRunRng);
+            // sqrt(3) * .45 < 1: the 3D displacement always stays
+            // inside the witness's physically plausible velocity envelope.
+            const double displacement = v * seconds * 0.45;
+            point.X += longDirection(longRunRng) * displacement;
+            point.Y += longDirection(longRunRng) * displacement;
+            point.Z += longDirection(longRunRng) * displacement;
+            point.SpeedCmPerSecond = v;
+        }
+        if (frame % 977 == 976)
+        {
+            points[static_cast<std::size_t>(frame / 977) % points.size()].X += 100000.0;
+            Check(!tracker.Observe(seconds, points) && !tracker.HasWitness(),
+                "repeated impossible chassis placement revokes all corners");
+            ++verifiedDiscontinuities;
+            Check(tracker.Observe(seconds, points) && tracker.HasWitness(),
+                "after each teleport a fresh witness seeds without stale velocity");
+        }
+        else
+        {
+            Check(tracker.Observe(seconds, points) && tracker.HasWitness(),
+                "two million bounded multi-axis samples never falsely reset");
+            ++verifiedNormal;
+        }
+    }
+    Check(verifiedNormal == 1997953 && verifiedDiscontinuities == 2047,
+        "long-run stress exercised every planned teleport and recovery");
+    points[2].Y = nan;
+    Check(!tracker.Observe(0.01, points) && !tracker.HasWitness(),
+        "invalid data after repeated recoveries still fails closed");
+    std::cout << "WheelMotionContinuity passed: 2100000 randomized frames, "
+              << verifiedDiscontinuities << " recurrent teleport/reseed cycles, invalid inputs\n";
 }
