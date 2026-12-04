@@ -25,6 +25,9 @@ class HudTimingRibbonBindingTests(unittest.TestCase):
         self.assertLess(section.index("if (TextPlan.Valid)"), section.index("DrawRect("))
         self.assertLess(section.index("DrawnTelemetryLines +="), section.index("bTimingRibbonDrawn = true;"))
         self.assertIn("ReadHudTimingClock(Race.GetElapsedSeconds())", race_hud)
+        self.assertIn("bEssentialTiming, bCriticalTimingCommitted", race_hud)
+        self.assertIn('Accent, true, true);', section)
+        self.assertIn('bCriticalTimingCommitted = true;', section)
         self.assertIn("Race.GetCompletedLaps(), Race.GetRequiredLaps(), Race.GetNextCheckpoint()", race_hud)
         for forbidden in ("SaveRecords(", "EarnCredits(", "SetGamePaused(", "RegisterCheckpoint(", "RestartRace("):
             self.assertNotIn(forbidden, section)

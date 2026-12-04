@@ -28,12 +28,17 @@ class HudVerticalPlanBindingTests(unittest.TestCase):
         self.assertIn("DrawnTelemetryLines >= VerticalPlan.MaxTelemetryLines",
                       self.hud)
         self.assertIn("++DrawnTelemetryLines;", self.hud)
+        self.assertIn("CanDrawHudTelemetryLine(VerticalPlan, DrawnTelemetryLines,", self.hud)
+        self.assertIn("bool bCriticalTimingCommitted = false;", self.hud)
+        self.assertIn("bCriticalTimingCommitted = true;", self.hud)
         self.assertIn("Content.IsEmpty()", self.hud)
         self.assertEqual(self.hud.count("const auto Line = [&]"), 1)
         self.assertLess(self.hud.index("CalculateHudVerticalPlan("),
                         self.hud.index("const auto Line = [&]"))
         self.assertNotIn("const float FooterY = FMath::Max(Y + 3.f", self.hud)
         self.assertIn("VerticalPlan.FooterY", self.hud)
+        self.assertIn("HudCriticalTimingRows = 2", self.plan)
+        self.assertIn("drawn < plan.MaxTelemetryLines - HudCriticalTimingRows", self.plan)
 
     def test_essential_lap_and_clock_precede_optional_telemetry(self):
         hud = self.hud

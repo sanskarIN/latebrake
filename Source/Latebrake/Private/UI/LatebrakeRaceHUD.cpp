@@ -1275,15 +1275,18 @@ void ALatebrakeRaceHUD::DrawHUD()
     const float Step = static_cast<float>(Layout.LineHeight);
     float Y = static_cast<float>(Layout.Top);
     int32 DrawnTelemetryLines = 0;
+    bool bCriticalTimingCommitted = false;
 
     // Detailed source-only statistics can exceed a real screen height.
     // Clip optional rows before the reserved SAVE and FINISH/PAUSE region,
     // never below the fixed controls or into Android GAS/BRAKE targets.
-    const auto Line = [&](const FString& Content, const FLinearColor& Color, bool bHeading = false)
+    const auto Line = [&](const FString& Content, const FLinearColor& Color,
+                          bool bHeading = false, bool bEssentialTiming = false)
     {
         if (!VerticalPlan.Valid ||
             DrawnTelemetryLines >= VerticalPlan.MaxTelemetryLines ||
-            Content.IsEmpty())
+            !latebrake::CanDrawHudTelemetryLine(VerticalPlan, DrawnTelemetryLines,
+                bEssentialTiming, bCriticalTimingCommitted) || Content.IsEmpty())
         {
             return;
         }
@@ -1448,6 +1451,7 @@ void ALatebrakeRaceHUD::DrawHUD()
                 DrawnTelemetryLines += TimingRibbon.ReservedRows;
                 Y = static_cast<float>(TimingRibbon.NextY);
                 bTimingRibbonDrawn = true;
+                bCriticalTimingCommitted = true;
             }
         }
     }
@@ -1455,12 +1459,12 @@ void ALatebrakeRaceHUD::DrawHUD()
     {
         if (!TimingProgress.Valid)
         {
-            Line(TEXT("LAP / GATE UNAVAILABLE"), Accent);
+            Line(TEXT("LAP / GATE UNAVAILABLE"), Accent, false, true);
         }
         else if (TimingProgress.Finished)
         {
             Line(FString::Printf(TEXT("LAPS %d/%d | ALL GATES COMPLETE"),
-                TimingProgress.Lap, TimingProgress.Laps), Primary);
+                TimingProgress.Lap, TimingProgress.Laps), Primary, false, true);
         }
         else
         {
@@ -1469,13 +1473,14 @@ void ALatebrakeRaceHUD::DrawHUD()
                     TimingProgress.Laps, TimingProgress.NextGate, TimingProgress.Gates)
                 : FString::Printf(TEXT("LAP  %d / %d  |  GATE  %d / %d"),
                     TimingProgress.Lap, TimingProgress.Laps,
-                    TimingProgress.NextGate, TimingProgress.Gates), Primary);
+                    TimingProgress.NextGate, TimingProgress.Gates), Primary, false, true);
         }
         Line(TimingClock.Valid
             ? FString::Printf(TEXT("TIME  %02d:%02d.%02d"), TimingClock.Minutes,
                 TimingClock.Seconds, TimingClock.Hundredths)
-            : FString(TEXT("TIME UNAVAILABLE")), Accent, true);
+            : FString(TEXT("TIME UNAVAILABLE")), Accent, true, true);
     }
+    bCriticalTimingCommitted = true;
     // Optional, clearly ESTIMATED automatic gearbox telemetry on desktop.
     // Preserve gate/time rows and mobile touch controls as first priority.
     if (!bCompact && !bTouchHUD &&
