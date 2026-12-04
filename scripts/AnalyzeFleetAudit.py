@@ -281,7 +281,14 @@ def analyze_fleet_audit(text, require_finish=False, require_all_rivals=False):
     # Iteration does not allocate a list proportional to all logged lines.
     for line_no, physical_line in enumerate(StringIO(text, newline="\n"), 1):
         require(line_no <= MAX_LOG_LINES, "audit log exceeds physical line bound")
-        line = physical_line.removesuffix("\n").removesuffix("\r")
+        # Trim CR only for an actual CRLF terminator. A bare CR is a
+        # malformed physical separator, not a legitimate newline.
+        if physical_line.endswith("\r\n"):
+            line = physical_line[:-2]
+        elif physical_line.endswith("\n"):
+            line = physical_line[:-1]
+        else:
+            line = physical_line
         if MARKER not in line:
             continue
         try:
