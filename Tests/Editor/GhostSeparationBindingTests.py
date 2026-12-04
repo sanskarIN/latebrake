@@ -58,11 +58,12 @@ class GhostSeparationBindingTests(unittest.TestCase):
     def test_optional_hud_readout_does_not_replace_race_clock(self):
         self.assertIn("TryGetBestLapGhostSeparationMeters(GhostDistanceMeters)",
                       self.hud)
+        self.assertIn("if (!bTimingRibbonDrawn)", self.hud)
         self.assertIn("GHOST DIST  %.0f m (SAME LAP TIME)", self.hud)
         self.assertIn("GHOST DIST  %.0f ft (SAME LAP TIME)", self.hud)
         self.assertIn("GhostDistanceMeters * 3.280839895", self.hud)
         self.assertIn("if (!bCompact)", self.hud)
-        self.assertLess(self.hud.index("TIME  %02d:%05.2f"),
+        self.assertLess(self.hud.index("const auto TimingClock = latebrake::ReadHudTimingClock(Race.GetElapsedSeconds())"),
                         self.hud.index("GHOST DIST  %.0f m"))
         self.assertIn("add_test(NAME GhostSeparation", self.cmake)
 

@@ -94,8 +94,9 @@ class UnrealAutomaticTransmissionBindingTests(unittest.TestCase):
         ):
             self.assertIn(token, section)
         self.assertIn("if (!bCompact && !bTouchHUD &&", self.hud)
+        self.assertIn("if (!bTimingRibbonDrawn)", self.hud)
         self.assertLess(
-            self.hud.index("TIME  %02d:%05.2f"),
+            self.hud.index("const auto TimingClock = latebrake::ReadHudTimingClock(Race.GetElapsedSeconds())"),
             self.hud.index("AUTO GEAR %s | RPM EST %d%s")
         )
 

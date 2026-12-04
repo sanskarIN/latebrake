@@ -66,7 +66,7 @@ class UnrealVehiclePaintBindingTests(unittest.TestCase):
             self.assertNotIn(forbidden, method)
         tick = self.pawn.split(
             "void ALatebrakeCarPawn::Tick(float DeltaSeconds)", 1)[1].split(
-            "bool ALatebrakeCarPawn::IsRacePhysicsReady()", 1)[0]
+            "void ALatebrakeCarPawn::ApplySignalLights(", 1)[0]
         self.assertNotIn("ApplyVehiclePaintRecipe(", tick)
         self.assertNotIn("SetVectorParameterValue(", tick)
 
