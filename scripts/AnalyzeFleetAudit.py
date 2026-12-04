@@ -9,11 +9,18 @@ import hashlib
 import json
 import re
 import sys
+from io import StringIO
 from decimal import Decimal
 from pathlib import Path
 
 MARKER = "LATEBRAKE_FLEET_AUDIT"
 MAX_LOG_BYTES = 32 * 1024 * 1024
+MAX_LOG_LINES = 1_000_000
+MAX_MARKER_BYTES = 1024
+# splitlines() treats these as line breaks even though they are not LF/CRLF.
+# None is valid inside a source-evidence marker's physical line.
+FORBIDDEN_MARKER_SEPARATORS = ('\r', '\x00', '\x0b', '\x0c', '\x1c', '\x1d', '\x1e',
+                               '\x85', '\u2028', '\u2029')
 MAX_EVENTS = 300_000
 MAX_ATTEMPTS = 10_000
 MAX_TOKEN = (1 << 64) - 1
@@ -260,17 +267,30 @@ def all_rivals_moved(attempt):
 
 
 def analyze_fleet_audit(text, require_finish=False, require_all_rivals=False):
-    require(isinstance(text, str) and len(text) <= MAX_LOG_BYTES, "audit text exceeds bound")
+    require(isinstance(text, str), "audit must be UTF-8 text")
+    try:
+        source_bytes = len(text.encode("utf-8"))
+    except UnicodeEncodeError as error:
+        raise FleetAuditError("audit text is not valid UTF-8") from error
+    require(source_bytes <= MAX_LOG_BYTES, "audit text exceeds bound")
     attempts = []
     event_count = 0
     current = None
-    for line_no, line in enumerate(text.splitlines(), 1):
+    # StringIO with explicit LF preserves the actual physical line number,
+    # including Unicode separators that str.splitlines() would misinterpret.
+    # Iteration does not allocate a list proportional to all logged lines.
+    for line_no, physical_line in enumerate(StringIO(text, newline="\n"), 1):
+        require(line_no <= MAX_LOG_LINES, "audit log exceeds physical line bound")
+        line = physical_line.removesuffix("\n").removesuffix("\r")
         if MARKER not in line:
             continue
         try:
-            require(len(line) <= 1024 and line.count(MARKER) == 1,
+            require(not any(sep in line for sep in FORBIDDEN_MARKER_SEPARATORS),
+                    "invalid physical-line separator in audit marker")
+            require(len(line.encode("utf-8")) <= MAX_MARKER_BYTES and
+                    line.count(MARKER) == 1,
                     "oversized or ambiguous audit marker")
-            event = HEADER.fullmatch(line.strip())
+            event = HEADER.fullmatch(line)
             require(event is not None, "malformed fleet audit marker")
             action = event["action"]
             fields = PATTERNS[action].fullmatch(event["fields"])
