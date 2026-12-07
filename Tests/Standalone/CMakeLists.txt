@@ -3,6 +3,195 @@ project(LatebrakePortableTests LANGUAGES CXX)
 
 enable_testing()
 
+# Portable virtual cyclic friction profile research.
+add_executable(latebrake_cyclic_friction_profile_tests CyclicFrictionProfileResearchTests.cpp)
+target_include_directories(latebrake_cyclic_friction_profile_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_cyclic_friction_profile_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_cyclic_friction_profile_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_cyclic_friction_profile_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME CyclicFrictionProfileResearch COMMAND latebrake_cyclic_friction_profile_tests)
+
+# Portable virtual cyclic friction envelope research.
+add_executable(latebrake_cyclic_friction_envelope_tests CyclicFrictionEnvelopeResearchTests.cpp)
+target_include_directories(latebrake_cyclic_friction_envelope_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_cyclic_friction_envelope_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_cyclic_friction_envelope_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_cyclic_friction_envelope_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME CyclicFrictionEnvelopeResearch COMMAND latebrake_cyclic_friction_envelope_tests)
+
+# Portable render-only committed snapshot interpolation research.
+add_executable(latebrake_render_snapshot_interpolation_research_tests RenderSnapshotInterpolationResearchTests.cpp)
+target_include_directories(latebrake_render_snapshot_interpolation_research_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_render_snapshot_interpolation_research_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_render_snapshot_interpolation_research_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_render_snapshot_interpolation_research_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME RenderSnapshotInterpolationResearch COMMAND latebrake_render_snapshot_interpolation_research_tests)
+
+# Portable offline parallel scenario and simulation energy audit research.
+find_package(Threads REQUIRED)
+add_executable(latebrake_parallel_energy_audit_research_tests ParallelEnergyAuditResearchTests.cpp)
+target_include_directories(latebrake_parallel_energy_audit_research_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_parallel_energy_audit_research_tests PRIVATE cxx_std_20)
+target_link_libraries(latebrake_parallel_energy_audit_research_tests PRIVATE Threads::Threads)
+if (MSVC)
+    target_compile_options(latebrake_parallel_energy_audit_research_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_parallel_energy_audit_research_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME ParallelEnergyAuditResearch COMMAND latebrake_parallel_energy_audit_research_tests)
+
+# Portable coupled tire thermomechanical chassis research.
+add_executable(latebrake_thermomechanical_chassis_research_tests ThermoMechanicalChassisResearchTests.cpp)
+target_include_directories(latebrake_thermomechanical_chassis_research_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_thermomechanical_chassis_research_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_thermomechanical_chassis_research_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_thermomechanical_chassis_research_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME ThermoMechanicalChassisResearch COMMAND latebrake_thermomechanical_chassis_research_tests)
+
+# Portable tire thermal network research.
+add_executable(latebrake_tire_thermal_network_research_tests TireThermalNetworkResearchTests.cpp)
+target_include_directories(latebrake_tire_thermal_network_research_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_tire_thermal_network_research_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_tire_thermal_network_research_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_tire_thermal_network_research_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME TireThermalNetworkResearch COMMAND latebrake_tire_thermal_network_research_tests)
+
+# Portable fixed-step fleet collision integration.
+add_executable(latebrake_collision_fleet_research_tests CollisionFleetResearchTests.cpp)
+target_include_directories(latebrake_collision_fleet_research_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_collision_fleet_research_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_collision_fleet_research_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_collision_fleet_research_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME CollisionFleetResearch COMMAND latebrake_collision_fleet_research_tests)
+
+# Portable continuous disk collision research.
+add_executable(latebrake_continuous_disk_collision_research_tests ContinuousDiskCollisionResearchTests.cpp)
+target_include_directories(latebrake_continuous_disk_collision_research_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_continuous_disk_collision_research_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_continuous_disk_collision_research_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_continuous_disk_collision_research_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME ContinuousDiskCollisionResearch COMMAND latebrake_continuous_disk_collision_research_tests)
+
+# Portable vehicle/track surface coupling research.
+add_executable(latebrake_fleet_surface_coupling_research_tests FleetSurfaceCouplingResearchTests.cpp)
+target_include_directories(latebrake_fleet_surface_coupling_research_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_fleet_surface_coupling_research_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_fleet_surface_coupling_research_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_fleet_surface_coupling_research_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME FleetSurfaceCouplingResearch COMMAND latebrake_fleet_surface_coupling_research_tests)
+
+# Portable fixed-tick fleet integration research, no native game authority.
+add_executable(latebrake_fixed_tick_fleet_research_tests FixedTickFleetResearchTests.cpp)
+target_include_directories(latebrake_fixed_tick_fleet_research_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_fixed_tick_fleet_research_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_fixed_tick_fleet_research_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_fixed_tick_fleet_research_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME FixedTickFleetResearch COMMAND latebrake_fixed_tick_fleet_research_tests)
+
+# Portable shared-chassis contact impulse research.
+add_executable(latebrake_shared_chassis_contact_research_tests SharedChassisContactResearchTests.cpp)
+target_include_directories(latebrake_shared_chassis_contact_research_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_shared_chassis_contact_research_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_shared_chassis_contact_research_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_shared_chassis_contact_research_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME SharedChassisContactResearch COMMAND latebrake_shared_chassis_contact_research_tests)
+
+# Portable source-only four corner force yaw research.
+add_executable(latebrake_four_corner_force_yaw_research_tests FourCornerForceYawResearchTests.cpp)
+target_include_directories(latebrake_four_corner_force_yaw_research_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_four_corner_force_yaw_research_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_four_corner_force_yaw_research_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_four_corner_force_yaw_research_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME FourCornerForceYawResearch COMMAND latebrake_four_corner_force_yaw_research_tests)
+
+# Portable source-only coupled contact impulse research.
+add_executable(latebrake_coupled_contact_impulse_research_tests CoupledContactImpulseResearchTests.cpp)
+target_include_directories(latebrake_coupled_contact_impulse_research_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_coupled_contact_impulse_research_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_coupled_contact_impulse_research_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_coupled_contact_impulse_research_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME CoupledContactImpulseResearch COMMAND latebrake_coupled_contact_impulse_research_tests)
+
+# Portable virtual track coverage and fixed-tick accounting research.
+add_executable(latebrake_environment_tick_research_tests EnvironmentTickResearchTests.cpp)
+target_include_directories(latebrake_environment_tick_research_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_environment_tick_research_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_environment_tick_research_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_environment_tick_research_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME EnvironmentTickResearch COMMAND latebrake_environment_tick_research_tests)
+
+# Engine-neutral rotational clutch and signed contact-patch energy diagnostics.
+add_executable(latebrake_clutch_contact_energy_tests ClutchContactEnergyResearchTests.cpp)
+target_include_directories(latebrake_clutch_contact_energy_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_clutch_contact_energy_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_clutch_contact_energy_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_clutch_contact_energy_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME ClutchContactEnergyResearch COMMAND latebrake_clutch_contact_energy_tests)
+
+# Engine-neutral quarter-car midpoint integration and energy accounting.
+add_executable(latebrake_quarter_car_midpoint_tests QuarterCarMidpointResearchTests.cpp)
+target_include_directories(latebrake_quarter_car_midpoint_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_quarter_car_midpoint_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_quarter_car_midpoint_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_quarter_car_midpoint_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME QuarterCarMidpointResearch COMMAND latebrake_quarter_car_midpoint_tests)
+
+# Continuous game-AI traffic conflict windows and deterministic candidate review.
+add_executable(latebrake_continuous_traffic_conflict_tests ContinuousTrafficConflictResearchTests.cpp)
+target_include_directories(latebrake_continuous_traffic_conflict_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_continuous_traffic_conflict_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_continuous_traffic_conflict_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_continuous_traffic_conflict_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME ContinuousTrafficConflictResearch COMMAND latebrake_continuous_traffic_conflict_tests)
+
 add_executable(latebrake_race_tests
     RaceProgressTests.cpp
     ../../Source/Latebrake/Private/Racing/RaceProgress.cpp
