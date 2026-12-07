@@ -3,6 +3,17 @@ project(LatebrakePortableTests LANGUAGES CXX)
 
 enable_testing()
 
+# Portable virtual cyclic friction profile research.
+add_executable(latebrake_cyclic_friction_profile_tests CyclicFrictionProfileResearchTests.cpp)
+target_include_directories(latebrake_cyclic_friction_profile_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_cyclic_friction_profile_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_cyclic_friction_profile_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_cyclic_friction_profile_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME CyclicFrictionProfileResearch COMMAND latebrake_cyclic_friction_profile_tests)
+
 # Portable virtual cyclic friction envelope research.
 add_executable(latebrake_cyclic_friction_envelope_tests CyclicFrictionEnvelopeResearchTests.cpp)
 target_include_directories(latebrake_cyclic_friction_envelope_tests PRIVATE ../../Source/Latebrake/Public)
