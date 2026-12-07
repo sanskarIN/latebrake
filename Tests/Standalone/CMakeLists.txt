@@ -25,6 +25,17 @@ else()
 endif()
 add_test(NAME QuarterCarMidpointResearch COMMAND latebrake_quarter_car_midpoint_tests)
 
+# Continuous game-AI traffic conflict windows and deterministic candidate review.
+add_executable(latebrake_continuous_traffic_conflict_tests ContinuousTrafficConflictResearchTests.cpp)
+target_include_directories(latebrake_continuous_traffic_conflict_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_continuous_traffic_conflict_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_continuous_traffic_conflict_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_continuous_traffic_conflict_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME ContinuousTrafficConflictResearch COMMAND latebrake_continuous_traffic_conflict_tests)
+
 add_executable(latebrake_race_tests
     RaceProgressTests.cpp
     ../../Source/Latebrake/Private/Racing/RaceProgress.cpp
