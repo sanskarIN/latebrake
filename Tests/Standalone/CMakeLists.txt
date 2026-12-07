@@ -3,6 +3,19 @@ project(LatebrakePortableTests LANGUAGES CXX)
 
 enable_testing()
 
+# Portable offline parallel scenario and simulation energy audit research.
+find_package(Threads REQUIRED)
+add_executable(latebrake_parallel_energy_audit_research_tests ParallelEnergyAuditResearchTests.cpp)
+target_include_directories(latebrake_parallel_energy_audit_research_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_parallel_energy_audit_research_tests PRIVATE cxx_std_20)
+target_link_libraries(latebrake_parallel_energy_audit_research_tests PRIVATE Threads::Threads)
+if (MSVC)
+    target_compile_options(latebrake_parallel_energy_audit_research_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_parallel_energy_audit_research_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME ParallelEnergyAuditResearch COMMAND latebrake_parallel_energy_audit_research_tests)
+
 # Portable coupled tire thermomechanical chassis research.
 add_executable(latebrake_thermomechanical_chassis_research_tests ThermoMechanicalChassisResearchTests.cpp)
 target_include_directories(latebrake_thermomechanical_chassis_research_tests PRIVATE ../../Source/Latebrake/Public)
