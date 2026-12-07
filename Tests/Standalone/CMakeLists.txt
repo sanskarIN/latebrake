@@ -3,6 +3,17 @@ project(LatebrakePortableTests LANGUAGES CXX)
 
 enable_testing()
 
+# Portable fixed-tick fleet integration research, no native game authority.
+add_executable(latebrake_fixed_tick_fleet_research_tests FixedTickFleetResearchTests.cpp)
+target_include_directories(latebrake_fixed_tick_fleet_research_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_fixed_tick_fleet_research_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_fixed_tick_fleet_research_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_fixed_tick_fleet_research_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME FixedTickFleetResearch COMMAND latebrake_fixed_tick_fleet_research_tests)
+
 # Portable shared-chassis contact impulse research.
 add_executable(latebrake_shared_chassis_contact_research_tests SharedChassisContactResearchTests.cpp)
 target_include_directories(latebrake_shared_chassis_contact_research_tests PRIVATE ../../Source/Latebrake/Public)
