@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -27,6 +28,8 @@ struct WheelSpeedLimits {
     double maximumWheelAccelerationMps2 = 140.0;
     double maximumVehicleAccelerationMps2 = 65.0;
     double maximumFrameSeconds = 0.1;
+    // Time from the last trusted contact sample, including rejected samples.
+    double maximumTrustedGapSeconds = 0.2;
 };
 
 struct WheelSpeedHistory {
@@ -34,6 +37,8 @@ struct WheelSpeedHistory {
     double vehicleSpeedMps = 0.0;
     std::array<double, 4> surfaceSpeedMps{};
     std::array<bool, 4> inContact{};
+    std::array<double, 4> untrustedSeconds{};
+    std::array<bool, 4> gapExpired{};
 };
 
 struct WheelSpeedReview {
@@ -57,11 +62,18 @@ inline bool ValidWheelSpeedLimits(const WheelSpeedLimits& c) noexcept {
            c.maximumVehicleSpeedMps > 0.0 &&
            c.maximumWheelAccelerationMps2 > 0.0 &&
            c.maximumVehicleAccelerationMps2 > 0.0 &&
-           c.maximumFrameSeconds > 0.0 && c.maximumFrameSeconds <= 0.1;
+           c.maximumFrameSeconds > 0.0 && c.maximumFrameSeconds <= 0.1 &&
+           std::isfinite(c.maximumTrustedGapSeconds) &&
+           c.maximumTrustedGapSeconds >= c.maximumFrameSeconds &&
+           c.maximumTrustedGapSeconds <= 1.0;
 }
 
 // Invalid frames leave history untouched. A suspect wheel does not advance
 // its history: a single sensor spike cannot poison subsequent valid frames.
+// Rejected wheel frames advance only its elapsed-time budget, never its
+// speed reference. Expired gaps require verified contact loss or an explicit
+// history reset. If the entire frame is invalid, the caller must handle the
+// discontinuity; this function cannot establish the elapsed time.
 // A wheel returning from loss of contact gets a new temporal reference.
 // The first accepted frame initializes the temporal baseline, but does not
 // establish external sensor authenticity.
@@ -106,22 +118,33 @@ inline WheelSpeedReview ReviewWheelSpeedSample(
             return WheelSpeedReview{};
         out.surfaceSpeedMps[i] = surface;
         bool plausible = true;
+        double elapsed = 0.0;
+        bool expired = false;
         if (history.initialized && history.inContact[i] &&
             sample.inContact[i]) {
+            const double untrusted = history.untrustedSeconds[i];
+            if (!std::isfinite(untrusted) || untrusted < 0.0 ||
+                untrusted > 1.0 || !std::isfinite(history.surfaceSpeedMps[i]) ||
+                std::abs(history.surfaceSpeedMps[i]) > limits.maximumSurfaceSpeedMps)
+                return WheelSpeedReview{};
+            elapsed = untrusted + sample.frameSeconds;
+            expired = history.gapExpired[i] || elapsed > limits.maximumTrustedGapSeconds;
             const double delta = std::abs(surface - history.surfaceSpeedMps[i]);
-            const double allowed = limits.maximumWheelAccelerationMps2 *
-                                   sample.frameSeconds;
-            plausible = std::isfinite(history.surfaceSpeedMps[i]) &&
-                        std::isfinite(allowed) && delta <= allowed;
+            const double allowed = limits.maximumWheelAccelerationMps2 * elapsed;
+            plausible = !expired && std::isfinite(allowed) && delta <= allowed;
         }
         // Airborne wheels are not a trusted road-slip observation.
         out.plausible[i] = sample.inContact[i] && plausible;
         if (plausible) {
             out.next.surfaceSpeedMps[i] = surface;
             out.next.inContact[i] = sample.inContact[i];
+            out.next.untrustedSeconds[i] = 0.0;
+            out.next.gapExpired[i] = false;
         } else {
             // Retain the last trusted contact speed for a later comparison.
             out.next.inContact[i] = history.inContact[i];
+            out.next.untrustedSeconds[i] = std::min(elapsed, limits.maximumTrustedGapSeconds);
+            out.next.gapExpired[i] = expired;
         }
     }
     out.valid = true;
