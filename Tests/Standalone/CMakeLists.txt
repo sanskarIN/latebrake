@@ -3,6 +3,17 @@ project(LatebrakePortableTests LANGUAGES CXX)
 
 enable_testing()
 
+# Portable source-only four corner force yaw research.
+add_executable(latebrake_four_corner_force_yaw_research_tests FourCornerForceYawResearchTests.cpp)
+target_include_directories(latebrake_four_corner_force_yaw_research_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_four_corner_force_yaw_research_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_four_corner_force_yaw_research_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_four_corner_force_yaw_research_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME FourCornerForceYawResearch COMMAND latebrake_four_corner_force_yaw_research_tests)
+
 # Portable source-only coupled contact impulse research.
 add_executable(latebrake_coupled_contact_impulse_research_tests CoupledContactImpulseResearchTests.cpp)
 target_include_directories(latebrake_coupled_contact_impulse_research_tests PRIVATE ../../Source/Latebrake/Public)
