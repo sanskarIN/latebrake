@@ -3,6 +3,17 @@ project(LatebrakePortableTests LANGUAGES CXX)
 
 enable_testing()
 
+# Portable continuous disk collision research.
+add_executable(latebrake_continuous_disk_collision_research_tests ContinuousDiskCollisionResearchTests.cpp)
+target_include_directories(latebrake_continuous_disk_collision_research_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_continuous_disk_collision_research_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_continuous_disk_collision_research_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_continuous_disk_collision_research_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME ContinuousDiskCollisionResearch COMMAND latebrake_continuous_disk_collision_research_tests)
+
 # Portable vehicle/track surface coupling research.
 add_executable(latebrake_fleet_surface_coupling_research_tests FleetSurfaceCouplingResearchTests.cpp)
 target_include_directories(latebrake_fleet_surface_coupling_research_tests PRIVATE ../../Source/Latebrake/Public)
