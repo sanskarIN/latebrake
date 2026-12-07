@@ -3,6 +3,17 @@ project(LatebrakePortableTests LANGUAGES CXX)
 
 enable_testing()
 
+# Portable virtual track coverage and fixed-tick accounting research.
+add_executable(latebrake_environment_tick_research_tests EnvironmentTickResearchTests.cpp)
+target_include_directories(latebrake_environment_tick_research_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_environment_tick_research_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_environment_tick_research_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_environment_tick_research_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME EnvironmentTickResearch COMMAND latebrake_environment_tick_research_tests)
+
 # Engine-neutral rotational clutch and signed contact-patch energy diagnostics.
 add_executable(latebrake_clutch_contact_energy_tests ClutchContactEnergyResearchTests.cpp)
 target_include_directories(latebrake_clutch_contact_energy_tests PRIVATE ../../Source/Latebrake/Public)
