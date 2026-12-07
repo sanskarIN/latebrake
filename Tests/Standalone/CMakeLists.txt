@@ -14,6 +14,17 @@ else()
 endif()
 add_test(NAME ClutchContactEnergyResearch COMMAND latebrake_clutch_contact_energy_tests)
 
+# Engine-neutral quarter-car midpoint integration and energy accounting.
+add_executable(latebrake_quarter_car_midpoint_tests QuarterCarMidpointResearchTests.cpp)
+target_include_directories(latebrake_quarter_car_midpoint_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_quarter_car_midpoint_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_quarter_car_midpoint_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_quarter_car_midpoint_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME QuarterCarMidpointResearch COMMAND latebrake_quarter_car_midpoint_tests)
+
 add_executable(latebrake_race_tests
     RaceProgressTests.cpp
     ../../Source/Latebrake/Private/Racing/RaceProgress.cpp
