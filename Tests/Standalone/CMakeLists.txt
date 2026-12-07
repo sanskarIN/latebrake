@@ -3,6 +3,17 @@ project(LatebrakePortableTests LANGUAGES CXX)
 
 enable_testing()
 
+# Portable coupled tire thermomechanical chassis research.
+add_executable(latebrake_thermomechanical_chassis_research_tests ThermoMechanicalChassisResearchTests.cpp)
+target_include_directories(latebrake_thermomechanical_chassis_research_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_thermomechanical_chassis_research_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_thermomechanical_chassis_research_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_thermomechanical_chassis_research_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME ThermoMechanicalChassisResearch COMMAND latebrake_thermomechanical_chassis_research_tests)
+
 # Portable tire thermal network research.
 add_executable(latebrake_tire_thermal_network_research_tests TireThermalNetworkResearchTests.cpp)
 target_include_directories(latebrake_tire_thermal_network_research_tests PRIVATE ../../Source/Latebrake/Public)
