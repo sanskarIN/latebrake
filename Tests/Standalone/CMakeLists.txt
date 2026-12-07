@@ -3,6 +3,17 @@ project(LatebrakePortableTests LANGUAGES CXX)
 
 enable_testing()
 
+# Portable shared-chassis contact impulse research.
+add_executable(latebrake_shared_chassis_contact_research_tests SharedChassisContactResearchTests.cpp)
+target_include_directories(latebrake_shared_chassis_contact_research_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_shared_chassis_contact_research_tests PRIVATE cxx_std_20)
+if (MSVC)
+    target_compile_options(latebrake_shared_chassis_contact_research_tests PRIVATE /W4 /WX)
+else()
+    target_compile_options(latebrake_shared_chassis_contact_research_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+add_test(NAME SharedChassisContactResearch COMMAND latebrake_shared_chassis_contact_research_tests)
+
 # Portable source-only four corner force yaw research.
 add_executable(latebrake_four_corner_force_yaw_research_tests FourCornerForceYawResearchTests.cpp)
 target_include_directories(latebrake_four_corner_force_yaw_research_tests PRIVATE ../../Source/Latebrake/Public)
