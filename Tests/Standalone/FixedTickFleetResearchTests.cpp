@@ -16,8 +16,9 @@ int main(){
     FixedTickParameters clock{};FixedTickFleetState<6> s{};
     std::array<SharedChassisParameters,6> params{};
     std::array<SharedChassisInput,6> commands{};
-    for(std::size_t i=0;i<6;++i){s.vehicles[i].pose.xM=10*i;s.vehicles[i].chassis.vx=10+i;
-        s.vehicles[i].chassis.spinRadS.fill((10+i)/.32);
+    for(std::size_t i=0;i<6;++i){const double index=static_cast<double>(i);
+        s.vehicles[i].pose.xM=10*index;s.vehicles[i].chassis.vx=10+index;
+        s.vehicles[i].chassis.spinRadS.fill((10+index)/.32);
         for(auto& w:commands[i].wheel)w={0,3500,1,0,true};
         commands[i].wheel[2].shaftTorqueNm=40;commands[i].wheel[3].shaftTorqueNm=40;
         commands[i].wheel[0].steerRad=.03;commands[i].wheel[1].steerRad=.03;

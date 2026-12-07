@@ -127,7 +127,17 @@ inline ConflictWindow PredictTrafficConflict(const TrafficBody& self,
     events.times[events.count++] = 0.0;
     events.times[events.count++] = horizon;
     for (const auto& p : constraints) detail::AddRoots(p, horizon, events);
-    std::sort(events.times.begin(), events.times.begin() + static_cast<std::ptrdiff_t>(events.count));
+    // The capacity is ten; a bounded insertion sort avoids generic
+    // introsort's speculative out-of-bounds diagnostics on GCC 15.
+    for (std::size_t i = 1; i < events.times.size() && i < events.count; ++i) {
+        const double key = events.times[i];
+        std::size_t j = i;
+        while (j > 0 && events.times[j - 1] > key) {
+            events.times[j] = events.times[j - 1];
+            --j;
+        }
+        events.times[j] = key;
+    }
     const auto feasible = [&](double t) noexcept {
         for (const auto& p : constraints) {
             const double roundoff = 32.0 * std::numeric_limits<double>::epsilon() *

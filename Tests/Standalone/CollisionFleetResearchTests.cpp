@@ -10,7 +10,8 @@ int main(){
     std::array<SharedChassisInput,6> u{};
     std::array<double,6> radii{};radii.fill(1);
     DiskCollisionParameters collision{.5,128};
-    for(std::size_t i=0;i<6;++i){s.vehicles[i].pose.xM=4*i;s.vehicles[i].chassis.vx=5*(6-i);}
+    for(std::size_t i=0;i<6;++i){const double index=static_cast<double>(i);
+        s.vehicles[i].pose.xM=4*index;s.vehicles[i].chassis.vx=5*(6-index);}
     const auto start=s;double loss=0;std::uint64_t events=0;
     for(int i=0;i<250;++i){const auto a=AdvanceCollisionFleet(clock,s,p,u,radii,collision,20'000'000);
         CHECK(a.valid&&!a.blocked&&a.completedTicks==4);s=a.next;events+=a.events;loss+=a.collisionLossJ;
