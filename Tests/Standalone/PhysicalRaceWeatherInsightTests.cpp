@@ -1,4 +1,5 @@
 #include "Racecraft/PhysicalRaceWeatherInsight.h"
+#include "Racecraft/TrackWeatherCells.h"
 
 #include <algorithm>
 #include <cmath>
@@ -91,9 +92,138 @@ latebrake::WetPitDecisionReceipt Pit(
     p.OriginalPitHoldRequired=true;
     return p;
 }
+void CheckWeatherCellProvenance()
+{
+    using namespace latebrake::racecraft;
+    WeatherCellParameters settings;
+    settings.TrackLengthCm=2000.0;
+    settings.SpatialSmoothingDistanceCm=80.0;
+    PhysicalTrackWeatherMap map;
+    Check(map.Configure(settings), "finite local weather map settings");
+    for (const double invalid : {0.0, 1.25,
+                                 std::numeric_limits<double>::infinity(),
+                                 std::numeric_limits<double>::quiet_NaN()})
+    {
+        auto bad=settings;
+        bad.MinimumConsecutiveUpdates=invalid;
+        Check(!map.Configure(bad), "invalid consecutive qualification threshold refused");
+    }
+
+    WeatherCellObservation west;
+    west.Session=1;
+    west.SensorToken=10;
+    west.FrameOrdinal=1;
+    west.CellIndex=0;
+    west.CellDistanceCm=1950.0;
+    west.ActualClockSeconds=1.0;
+    west.WaterDepthMm=0.5;
+    west.WindDirectionRadians=179.0*Pi/180.0;
+    WeatherCellObservation east=west;
+    east.SensorToken=20;
+    east.CellIndex=1;
+    east.CellDistanceCm=50.0;
+    east.WaterDepthMm=3.5;
+    east.WindDirectionRadians=-179.0*Pi/180.0;
+
+    Check(map.Observe(west) && map.VerifiedCellCount()==0 &&
+          !map.At(1950.0,1.0).Valid, "one frame cannot qualify its own station");
+    auto duplicate=west;
+    duplicate.ActualClockSeconds=1.01;
+    duplicate.WaterDepthMm=13.0;
+    Check(!map.Observe(duplicate) && map.AcceptedSamples()==1 &&
+          map.RejectedSamples()==1 && map.HighestWaterDepthMm()==0.5,
+          "a duplicate ordinal cannot be accepted even with a later clock");
+    auto reused=east;
+    reused.SensorToken=west.SensorToken;
+    Check(!map.Observe(reused), "one physical sensor cannot register in a second cell");
+    Check(map.Observe(east), "independent sensor baseline");
+    west.FrameOrdinal=east.FrameOrdinal=2;
+    west.ActualClockSeconds=east.ActualClockSeconds=1.05;
+    Check(map.Observe(west) && map.VerifiedCellCount()==1 &&
+          map.At(1950.0,1.05).VerifiedSensorsUsed==1 &&
+          !map.At(0.0,1.05).Valid, "one qualified sensor proves only its exact station");
+    Check(map.Observe(east) && map.VerifiedCellCount()==2,
+          "independent observations qualify both cells");
+
+    auto wrong=west;
+    wrong.FrameOrdinal=3;
+    wrong.ActualClockSeconds=1.06;
+    wrong.CellDistanceCm=1949.0;
+    Check(!map.Observe(wrong), "a fixed sensor cannot move within its session");
+    wrong.CellDistanceCm=west.CellDistanceCm;
+    wrong.Session=2;
+    Check(!map.Observe(wrong), "sample from the next session refused until reset");
+    wrong.Session=west.Session;
+    wrong.SensorToken=99;
+    Check(!map.Observe(wrong), "a changed sensor identity never inherits confidence");
+
+    for (int offset=-100; offset<=100; ++offset)
+    {
+        const double distance=static_cast<double>(offset);
+        const auto out=map.At(distance,1.05);
+        const auto wrapped=map.At(distance+2000.0,1.05);
+        const bool anchor=std::abs(offset)==50;
+        const bool bracket=std::abs(offset)<=30;
+        Check(out.Valid==(anchor || bracket) && wrapped.Valid==out.Valid,
+              "lap seam selects only exact anchors or locally bracketed samples");
+        if (bracket)
+        {
+            const double expected=static_cast<double>(offset+50)/100.0;
+            Check(out.VerifiedSensorsUsed==2 && out.FirstSensorIndex==0 &&
+                  out.SecondSensorIndex==1 && Near(out.SpatialInterpolationFraction,expected) &&
+                  Near(out.MeasuredWaterDepthMm,0.5+3.0*expected) &&
+                  Near(wrapped.MeasuredWaterDepthMm,out.MeasuredWaterDepthMm) &&
+                  out.ActualSourceQualified && !out.AuthoritativeWeatherChanged,
+                  "wrapped analytical interpolation matches exact two-sensor fixture");
+        }
+        else if (anchor)
+        {
+            Check(out.VerifiedSensorsUsed==1 &&
+                  Near(out.MeasuredWaterDepthMm,offset<0 ? 0.5 : 3.5),
+                  "exact anchor is an observation rather than a spatial estimate");
+        }
+        else
+        {
+            Check(!out.ActualSourceQualified && out.VerifiedSensorsUsed==0,
+                  "unwitnessed samples never claim measured provenance");
+        }
+    }
+    const auto midpoint=map.At(0.0,1.05);
+    Check(Near(std::abs(midpoint.Weather.WindRadians),Pi),
+          "wind direction blends across the +/- pi seam, not through zero");
+    Check(!map.At(0.0,1.04).Valid && !map.At(0.0,16.06).Valid,
+          "future or expired measurements cannot qualify");
+    west.FrameOrdinal=3;
+    west.ActualClockSeconds=18.0;
+    Check(map.Observe(west) && map.VerifiedCellCount()==1 &&
+          !map.At(1950.0,18.0).Valid,
+          "an observation after an outage starts a fresh qualification run");
+    west.FrameOrdinal=4;
+    west.ActualClockSeconds=18.1;
+    Check(map.Observe(west) && map.VerifiedCellCount()==2 &&
+          map.At(1950.0,18.1).Valid && !map.At(0.0,18.1).Valid,
+          "reacquired sensor may prove its own station, not replace a stale neighbor");
+
+    // Public array interpolation consumes state directly. Even a caller
+    // supplying otherwise qualified records cannot blend distinct sessions.
+    settings.MinimumConsecutiveUpdates=1.0;
+    std::array<WeatherCellState,WeatherCellCapacity> states{};
+    east.ActualClockSeconds=west.ActualClockSeconds;
+    east.Session=2;
+    states[0]=UpdateWeatherCell({},west,settings);
+    states[1]=UpdateWeatherCell({},east,settings);
+    Check(!InterpolateWeatherTrack(states,0.0,18.1,settings).Valid,
+          "public interpolation never blends different session identities");
+    east.Session=west.Session;
+    east.SensorToken=west.SensorToken;
+    states[1]=UpdateWeatherCell({},east,settings);
+    Check(!InterpolateWeatherTrack(states,0.0,18.1,settings).Valid,
+          "the same token cannot stand in for two independent sensors");
+}
 }
 int main()
 {
+    CheckWeatherCellProvenance();
     using namespace latebrake;
     PhysicalWeatherInsightSettings settings;
     Check(ValidPhysicalWeatherInsightSettings(settings),

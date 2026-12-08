@@ -108,8 +108,10 @@ inline bool ValidWeatherCellParameters(
         Finite(p.MaximumTrackedWindCmS) &&
         p.MaximumTrackedWindCmS>0.0 &&
         Finite(p.MaximumTemperatureC) &&
+        Finite(p.MinimumTemperatureC) &&
         p.MaximumTemperatureC>p.MinimumTemperatureC &&
         Finite(p.MaximumTrackTemperatureC) &&
+        Finite(p.MinimumTrackTemperatureC) &&
         p.MaximumTrackTemperatureC>
             p.MinimumTrackTemperatureC &&
         Finite(p.MaximumHumidityFraction) &&
@@ -121,8 +123,12 @@ inline bool ValidWeatherCellParameters(
         Finite(p.MinimumConfidence) &&
         p.MinimumConfidence>0.0 &&
         p.MinimumConfidence<=1.0 &&
+        Finite(p.MinimumConsecutiveUpdates) &&
+        p.MinimumConsecutiveUpdates>=1.0 &&
+        p.MinimumConsecutiveUpdates<=std::numeric_limits<int>::max() &&
+        std::floor(p.MinimumConsecutiveUpdates)==p.MinimumConsecutiveUpdates &&
         Finite(p.TrackLengthCm) &&
-        p.TrackLengthCm>0.0 &&
+        p.TrackLengthCm>PhysicsEpsilon &&
         Finite(p.SpatialSmoothingDistanceCm) &&
         p.SpatialSmoothingDistanceCm>0.0 &&
         Finite(p.SurfaceDryingHalfLifeSeconds) &&
@@ -191,30 +197,40 @@ inline double WetnessFromMeasuredWater(
     return Clamp01(
         0.65*depth+0.35*falling-0.12*evaporation);
 }
+inline bool WeatherObservationAdvancesCell(
+    const WeatherCellState& old,const WeatherCellObservation& now) noexcept
+{
+    return !old.SensorPresent ||
+        (now.Session==old.Observation.Session &&
+         now.CellIndex==old.Observation.CellIndex &&
+         now.SensorToken==old.Observation.SensorToken &&
+         now.CellDistanceCm==old.Observation.CellDistanceCm &&
+         now.FrameOrdinal>old.Observation.FrameOrdinal &&
+         now.ActualClockSeconds>old.Observation.ActualClockSeconds);
+}
+
 inline WeatherCellState UpdateWeatherCell(
     WeatherCellState old,WeatherCellObservation now,
     WeatherCellParameters p={}) noexcept
 {
     if (!ValidWeatherCellParameters(p) ||
-        !ValidWeatherCellObservation(now,p))
+        !ValidWeatherCellObservation(now,p) ||
+        !WeatherObservationAdvancesCell(old,now))
     {
-        ++old.RejectedUpdates;
+        if (old.RejectedUpdates<std::numeric_limits<int>::max())
+            ++old.RejectedUpdates;
         return old;
     }
-    if (old.SensorPresent &&
-        (now.SensorToken!=old.Observation.SensorToken ||
-         now.FrameOrdinal<=old.Observation.FrameOrdinal ||
-         now.ActualClockSeconds<=
-            old.Observation.ActualClockSeconds))
-    {
-        ++old.RejectedUpdates;
-        old.FullyQualified=false;
-        return old;
-    }
+    // Do not carry confidence or derivative estimates across an outage.
+    // Keep the original provenance check above even after a long gap.
+    const bool continuous=old.SensorPresent &&
+        now.ActualClockSeconds-old.Observation.ActualClockSeconds<=
+            p.MaximumSensorAgeSeconds;
+    if (!continuous) old.QualifiedUpdates=0;
     const double wet=WetnessFromMeasuredWater(
         now.WaterDepthMm,now.RainRateMmHour,
         now.SurfaceTemperatureC);
-    const double dt=old.SensorPresent ?
+    const double dt=continuous ?
         now.ActualClockSeconds-
         old.Observation.ActualClockSeconds:0.0;
     old.WaterRiseRateMmSecond=dt>0.0 ?
@@ -224,13 +240,13 @@ inline WeatherCellState UpdateWeatherCell(
     old.WetnessChangePerSecond=dt>0.0 ?
         SafeDivision(
             wet-old.EstimatedWetnessFraction,dt):0.0;
-    old.FilteredFriction=old.SensorPresent ?
+    old.FilteredFriction=continuous ?
         ExponentialResponse(
             old.FilteredFriction,
             now.MeasuredRoadFriction,0.2,
             std::min(dt,0.1)):
         now.MeasuredRoadFriction;
-    old.FilteredRainMmHour=old.SensorPresent ?
+    old.FilteredRainMmHour=continuous ?
         ExponentialResponse(
             old.FilteredRainMmHour,
             now.RainRateMmHour,0.2,
@@ -242,11 +258,12 @@ inline WeatherCellState UpdateWeatherCell(
     old.Observation=now;
     old.SensorPresent=true;
     old.MeasurementFresh=true;
-    ++old.QualifiedUpdates;
+    if (old.QualifiedUpdates<std::numeric_limits<int>::max())
+        ++old.QualifiedUpdates;
     old.Confidence=std::clamp(
         old.QualifiedUpdates/
             p.MinimumConsecutiveUpdates,0.0,1.0);
-    old.FullyQualified=
+    old.FullyQualified=old.QualifiedUpdates>=p.MinimumConsecutiveUpdates &&
         old.Confidence>=p.MinimumConfidence;
     return old;
 }
@@ -274,6 +291,17 @@ inline WeatherAlongTrack InterpolateWeatherTrack(
             static_cast<std::size_t>(i)];
         if (!state.FullyQualified ||
             !state.SensorPresent ||
+            !state.MeasurementFresh ||
+            state.Observation.CellIndex!=i ||
+            !ValidWeatherCellObservation(state.Observation,p) ||
+            state.LastUpdateClockSeconds!=state.Observation.ActualClockSeconds ||
+            !Finite(state.Confidence) ||
+            state.Confidence<p.MinimumConfidence || state.Confidence>1.0 ||
+            !Finite(state.FilteredFriction) ||
+            state.FilteredFriction<p.MinimumFrictionRatio ||
+            state.FilteredFriction>p.MaximumFrictionRatio ||
+            !Finite(state.EstimatedWetnessFraction) ||
+            state.EstimatedWetnessFraction<0.0 || state.EstimatedWetnessFraction>1.0 ||
             raceClockSeconds<
                 state.LastUpdateClockSeconds ||
             raceClockSeconds-
@@ -296,13 +324,26 @@ inline WeatherAlongTrack InterpolateWeatherTrack(
             after=i;
         }
     }
-    if (before<0 ||after<0)return result;
+    if (before<0 || after<0 ||
+        nearestBehind>p.SpatialSmoothingDistanceCm ||
+        nearestAhead>p.SpatialSmoothingDistanceCm)
+        return result;
     const auto& a=states[static_cast<std::size_t>(before)];
     const auto& b=states[static_cast<std::size_t>(after)];
-    const double fraction=SafeDivision(
-        nearestBehind,nearestBehind+nearestAhead);
     const auto& one=a.Observation;
     const auto& two=b.Observation;
+    if (before==after)
+    {
+        // A single sensor proves its own station, not an entire lap.
+        if (nearestBehind!=0.0 || nearestAhead!=0.0) return result;
+    }
+    else if (one.Session!=two.Session || one.SensorToken==two.SensorToken)
+    {
+        return result;
+    }
+    const double span=std::max(nearestBehind,nearestAhead);
+    const double fraction=span>0.0
+        ? (nearestBehind/span)/(nearestBehind/span+nearestAhead/span) : 0.0;
     result.TrackDistanceCm=distance;
     result.SpatialInterpolationFraction=fraction;
     result.AmbientC=Lerp(
@@ -339,16 +380,16 @@ inline WeatherAlongTrack InterpolateWeatherTrack(
     result.Weather.WindCmS=Lerp(
         one.WindSpeedCmS,two.WindSpeedCmS,fraction);
     result.Weather.WindRadians=BlendAngle(
-        one.WindDirectionRadians,
-        two.WindDirectionRadians,fraction);
+        WrappedAngle(one.WindDirectionRadians),
+        WrappedAngle(two.WindDirectionRadians),fraction);
     result.Weather.EnvironmentQualified=true;
+    if (!ValidSurfaceWeather(result.Weather)) return {};
     result.ExpectedHydroplaningRisk=Smoothstep(
         0.5,5.0,result.MeasuredWaterDepthMm);
     result.ActualSourceQualified=true;
     result.OriginalRoadProven=true;
     result.AuthoritativeWeatherChanged=false;
-    result.Valid=ValidSurfaceWeather(
-        result.Weather);
+    result.Valid=true;
     return result;
 }
 class PhysicalTrackWeatherMap final
@@ -385,19 +426,29 @@ public:
         }
         const auto index=static_cast<std::size_t>(
             sample.CellIndex);
-        const bool prior=Cells[index].FullyQualified;
-        auto next=UpdateWeatherCell(
-            Cells[index],sample,Settings);
-        if (!next.SensorPresent ||
-            next.Observation.FrameOrdinal!=sample.FrameOrdinal)
+        const auto& current=Cells[index];
+        if (!current.SensorPresent)
+        {
+            for (const auto& cell : Cells)
+            {
+                if (cell.SensorPresent &&
+                    cell.Observation.SensorToken==sample.SensorToken)
+                {
+                    ++Rejected;
+                    return false;
+                }
+            }
+        }
+        if (!WeatherObservationAdvancesCell(current,sample))
         {
             ++Rejected;
             return false;
         }
+        const auto next=UpdateWeatherCell(current,sample,Settings);
+        QualifiedCells+=static_cast<int>(next.FullyQualified)-
+            static_cast<int>(current.FullyQualified);
         Cells[index]=next;
         Session=sample.Session;
-        if (!prior &&next.FullyQualified)
-            ++QualifiedCells;
         ++Accepted;
         MaximumWaterDepthMm=std::max(
             MaximumWaterDepthMm,sample.WaterDepthMm);
