@@ -53,5 +53,17 @@ int main()
     }
     Require(PlayerRecovery(-1).Position.X == PlayerStart.Position.X, "course check 20");
     Require(RivalRecovery(99).Position.X == RivalStart.Position.X, "course check 21");
+    // Differential over 22,625 points, including every slab edge and
+    // several coordinates on each side. Preserve chassis grip sampling.
+    for (int x = -4500; x <= 4500; x += 50)
+        for (int y = -3100; y <= 3100; y += 50)
+        {
+            const bool original = (std::abs(x) <= 4000 &&
+                (std::abs(y - 1800) <= 800 || std::abs(y + 1800) <= 800)) ||
+                (std::abs(y) <= 2600 &&
+                (std::abs(x - 2800) <= 800 || std::abs(x + 2800) <= 800));
+            Require(IsOnPavedSurface({static_cast<double>(x), static_cast<double>(y)}) == original,
+                    "pavement center classification agrees with original authored slab bounds");
+        }
     std::cout << "Circuit layout geometry tests passed.\n";
 }

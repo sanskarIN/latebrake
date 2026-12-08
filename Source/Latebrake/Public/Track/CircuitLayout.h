@@ -27,6 +27,22 @@ inline constexpr double EastX = 2800.0;
 inline constexpr double WestX = -2800.0;
 inline constexpr int CircuitGateCount = 4;
 
+struct StarterRoadSlab final
+{
+    CircuitPoint Center;
+    double HalfX;
+    double HalfY;
+};
+
+// Author the four collision-bearing asphalt rectangles here. Ground and
+// barriers are not pavement. Half extents are in Unreal centimetres.
+inline constexpr std::array<StarterRoadSlab, 4> StarterRoadSlabs{{
+    {{0.0, SouthY}, 4000.0, RoadHalfWidth},
+    {{0.0, NorthY}, 4000.0, RoadHalfWidth},
+    {{EastX, 0.0}, RoadHalfWidth, 2600.0},
+    {{WestX, 0.0}, RoadHalfWidth, 2600.0}
+}};
+
 inline constexpr std::array<CircuitPoint, CircuitGateCount> CircuitGates =
 {{
     { EastX, SouthY },
@@ -80,14 +96,12 @@ constexpr CircuitPose RivalRecovery(int nextGate) noexcept
 inline bool IsOnPavedSurface(CircuitPoint point) noexcept
 {
     if (!std::isfinite(point.X) || !std::isfinite(point.Y)) return false;
-    const bool horizontal =
-        std::abs(point.X) <= 4000.0 &&
-        (std::abs(point.Y - SouthY) <= RoadHalfWidth ||
-         std::abs(point.Y - NorthY) <= RoadHalfWidth);
-    const bool vertical =
-        std::abs(point.Y) <= 2600.0 &&
-        (std::abs(point.X - EastX) <= RoadHalfWidth ||
-         std::abs(point.X - WestX) <= RoadHalfWidth);
-    return horizontal || vertical;
+    for (const auto& slab : StarterRoadSlabs)
+    {
+        if (std::abs(point.X - slab.Center.X) <= slab.HalfX &&
+            std::abs(point.Y - slab.Center.Y) <= slab.HalfY)
+            return true;
+    }
+    return false;
 }
 } // namespace latebrake

@@ -228,6 +228,29 @@ void TestWheelProjectionAndTrackLimitsFairness()
     Require(rotatedGrass.Valid && rotatedGrass.FullyOffPavement,
             "rotated body must also leave asphalt with all wheels");
 
+    // At the exposed slab end, the old square inflation accepted diagonal
+    // offsets even when their Euclidean distance exceeded one tire radius.
+    // Exhaust all four outer-corner symmetries, including axial tangency.
+    for (const double xSign : {-1.0, 1.0})
+        for (const double ySign : {-1.0, 1.0})
+        {
+            const auto touches = [&](double dx, double dy)
+            {
+                return latebrake::IsNearStarterRoadTireRadius(
+                    {xSign * (4000.0 + dx), ySign * (2600.0 + dy)});
+            };
+            Require(touches(29.0, 0.0), "axial tire tangency counts as overlap");
+            Require(touches(20.0, 20.0), "diagonal disk overlap is retained");
+            Require(!touches(21.0, 21.0), "square-only outer-corner contact is rejected");
+            for (int dx = 0; dx <= 32; ++dx)
+                for (int dy = 0; dy <= 32; ++dy)
+                    Require(touches(dx, dy) == (dx * dx + dy * dy <= 29 * 29),
+                            "corner samples match the integer squared-distance oracle");
+        }
+    Require(!latebrake::IsNearStarterRoadTireRadius(
+                {std::numeric_limits<double>::max(), 0.0}),
+            "finite coordinate extremes cannot create an overlap");
+
     const double invalid = std::numeric_limits<double>::quiet_NaN();
     const double infinity = std::numeric_limits<double>::infinity();
     for (const double bad : {invalid, infinity})

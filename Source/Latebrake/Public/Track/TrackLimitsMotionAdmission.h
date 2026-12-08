@@ -136,7 +136,7 @@ private:
             std::abs(sample.VerticalSpeedCmPerSecond)<=MaximumVerticalSpeedCmPerSecond &&
             std::isfinite(sample.HeadingDegrees) &&
             std::abs(sample.HeadingDegrees)<=36000.0 &&
-            ObserveStarterWheelFootprint(sample.Position,sample.HeadingDegrees).Valid &&
+            IsValidStarterWheelFootprintPose(sample.Position,sample.HeadingDegrees) &&
             HasTrackLimitsGroundEvidence(sample.Ground);
     }
 

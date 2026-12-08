@@ -3,27 +3,42 @@
 #include "Track/CircuitLayout.h"
 #include "Vehicles/VehicleWheelLayout.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace latebrake
 {
-// Conservative source-only *visual* wheel overlap with the original four
-// paved starter-circuit rectangles. Inflated by one cosmetic tire radius.
-// This is NOT a Chaos wheel-ground trace or a drivable road-mesh proof.
+// Projected visual tire discs overlap the authored asphalt union only
+// when the nearest point on at least one slab is within tire radius.
+// This is NOT a wheel-ground trace, a contact patch or a Chaos result.
 inline bool IsNearStarterRoadTireRadius(CircuitPoint position) noexcept
 {
     if (!std::isfinite(position.X) || !std::isfinite(position.Y))
         return false;
-    const double margin = VehicleVisualWheelRadiusCm;
-    const bool horizontal =
-        std::abs(position.X) <= 4000.0 + margin &&
-        (std::abs(position.Y - SouthY) <= RoadHalfWidth + margin ||
-         std::abs(position.Y - NorthY) <= RoadHalfWidth + margin);
-    const bool vertical =
-        std::abs(position.Y) <= 2600.0 + margin &&
-        (std::abs(position.X - EastX) <= RoadHalfWidth + margin ||
-         std::abs(position.X - WestX) <= RoadHalfWidth + margin);
-    return horizontal || vertical;
+    constexpr double radius = VehicleVisualWheelRadiusCm;
+    for (const auto& slab : StarterRoadSlabs)
+    {
+        const double x = std::abs(position.X - slab.Center.X) - slab.HalfX;
+        const double y = std::abs(position.Y - slab.Center.Y) - slab.HalfY;
+        // Reject a separating axis before squaring; even finite extreme
+        // coordinates cannot overflow the near-corner distance test.
+        if (x > radius || y > radius) continue;
+        const double dx = std::max(0.0, x);
+        const double dy = std::max(0.0, y);
+        if (dx * dx + dy * dy <= radius * radius) return true;
+    }
+    return false;
+}
+
+inline bool IsValidStarterWheelFootprintPose(
+    CircuitPoint center, double headingDegrees) noexcept
+{
+    // Physics positions beyond 1 km are not valid steward evidence.
+    constexpr double MaximumAuditDistanceCm = 100000.0;
+    return std::isfinite(center.X) && std::isfinite(center.Y) &&
+        std::isfinite(headingDegrees) &&
+        std::abs(center.X) <= MaximumAuditDistanceCm &&
+        std::abs(center.Y) <= MaximumAuditDistanceCm;
 }
 
 struct TrackLimitsFootprint final
@@ -36,14 +51,7 @@ struct TrackLimitsFootprint final
 inline TrackLimitsFootprint ObserveStarterWheelFootprint(
     CircuitPoint center, double headingDegrees) noexcept
 {
-    // The starter circuit fits inside a 100m-wide game region. Physics
-    // positions beyond 1km are not valid evidence for a racing violation;
-    // reject them instead of treating numeric extremes as grass.
-    constexpr double MaximumAuditDistanceCm = 100000.0;
-    if (!std::isfinite(center.X) || !std::isfinite(center.Y) ||
-        !std::isfinite(headingDegrees) ||
-        std::abs(center.X) > MaximumAuditDistanceCm ||
-        std::abs(center.Y) > MaximumAuditDistanceCm) return {};
+    if (!IsValidStarterWheelFootprintPose(center, headingDegrees)) return {};
     constexpr double Pi = 3.14159265358979323846;
     const double yaw = std::remainder(headingDegrees, 360.0) * Pi / 180.0;
     const double cosine = std::cos(yaw);
