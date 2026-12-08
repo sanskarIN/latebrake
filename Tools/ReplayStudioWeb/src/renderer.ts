@@ -2,7 +2,7 @@ import {CAR_COUNT,COLORS,clamp,
   type Observation,type Point2,type Slot} from './domain.js';
 import {ReplayTimeline} from './timeline.js';
 import {buildHeatmap,heatmapLegend,colorForValue,cellMetric,heatmapPoint,
-  type HeatmapMetric,type HeatmapGrid} from './heatmap.js';
+  type HeatmapMetric} from './heatmap.js';
 import {fitTransform,trackBounds,worldToScreen,screenToWorld,
   panTransform,zoomTransform,nearestTrackFrame,samplePolyline,
   type Transform,type Polyline} from './geometry.js';
@@ -28,6 +28,10 @@ export const DARK_MAP:MapPalette={background:'#0B1220',panel:'#12203A',
   grid:'#203149',ink:'#ECF4FF',subtle:'#A5B4C8',focus:'#F8FAFC'};
 export const LIGHT_MAP:MapPalette={background:'#F4F7FB',panel:'#E7EDF5',
   grid:'#CDD8E8',ink:'#11213B',subtle:'#415676',focus:'#142544'};
+interface HeatmapVisual {
+  readonly cells:readonly {position:Point2;color:string}[];
+  readonly cellWidth:number;readonly cellHeight:number;readonly caption:string;
+}
 /** Canvas draws a schematic observation, not a reconstructed track/collision simulation. */
 export class ReplayMapCanvas {
   private ctx:CanvasRenderingContext2D;
@@ -37,10 +41,11 @@ export class ReplayMapCanvas {
   private paths:Polyline[]=[];
   private scene:ReplayTimeline|null=null;
   private comparison:ReplayTimeline|null=null;
+  private comparisonPaths:readonly Polyline[]|null=null;
   private selection:MapSelection|null=null;
   private palette:MapPalette=DARK_MAP;
   private heatmapMetric:HeatmapMetric|null=null;
-  private heatmap:HeatmapGrid|null=null;
+  private heatmap:HeatmapVisual|null=null;
   private options:MapOptions=DEFAULT_MAP;
   private pointerDown:Point2|null=null;
   private lastPointer:Point2|null=null;
@@ -60,14 +65,29 @@ export class ReplayMapCanvas {
     this.rebuildHeatmap();
     this.fit();
   }
-  setComparison(timeline:ReplayTimeline|null):void {this.comparison=timeline;}
+  setComparison(timeline:ReplayTimeline|null):void {
+    if(this.comparison===timeline)return;
+    this.comparison=timeline;this.comparisonPaths=null;
+  }
   setPalette(palette:MapPalette):void {this.palette=palette;}
   setHeatmap(metric:HeatmapMetric|null):void {
+    if(this.heatmapMetric===metric)return;
     this.heatmapMetric=metric;this.rebuildHeatmap();
   }
   private rebuildHeatmap():void {
-    this.heatmap=this.scene&&this.heatmapMetric?
-      buildHeatmap(this.scene,{metric:this.heatmapMetric,excludeStationary:false}):null;
+    this.heatmap=null;
+    if(!this.scene||!this.heatmapMetric)return;
+    const grid=buildHeatmap(this.scene,{metric:this.heatmapMetric,excludeStationary:false});
+    const legend=heatmapLegend(grid);
+    this.heatmap={
+      cellWidth:(grid.bounds.maxX-grid.bounds.minX)/grid.width,
+      cellHeight:(grid.bounds.maxY-grid.bounds.minY)/grid.height,
+      caption:`${legend.label}: ${legend.occupiedCells} occupied cells`,
+      cells:grid.cells.filter(cell=>cell.samples>0).map(cell=>({
+        position:heatmapPoint(grid,cell.x,cell.y),
+        color:colorForValue(cellMetric(cell,grid.metric),legend.minimum,legend.maximum,0.48)
+      }))
+    };
   }
   setOptions(options:Partial<MapOptions>):void {this.options={...this.options,...options};}
   getOptions():MapOptions {return this.options;}
@@ -136,22 +156,17 @@ export class ReplayMapCanvas {
     ctx.stroke();
   }
   private drawHeatmap(t:Transform):void {
-    const grid=this.heatmap;
-    if(!grid)return;
-    const ctx=this.ctx,legend=heatmapLegend(grid),
-      cellWidth=(grid.bounds.maxX-grid.bounds.minX)/grid.width,
-      cellHeight=(grid.bounds.maxY-grid.bounds.minY)/grid.height;
-    for(const cell of grid.cells) {
-      if(cell.samples===0)continue;
-      const point=heatmapPoint(grid,cell.x,cell.y),screen=worldToScreen(point,t);
-      const width=Math.max(1,cellWidth*t.scale),height=Math.max(1,cellHeight*t.scale);
-      ctx.fillStyle=colorForValue(cellMetric(cell,grid.metric),
-        legend.minimum,legend.maximum,0.48);
+    const visual=this.heatmap;
+    if(!visual)return;
+    const ctx=this.ctx,width=Math.max(1,visual.cellWidth*t.scale),
+      height=Math.max(1,visual.cellHeight*t.scale);
+    for(const cell of visual.cells) {
+      const screen=worldToScreen(cell.position,t);
+      ctx.fillStyle=cell.color;
       ctx.fillRect(screen.x-width/2,screen.y-height/2,width+1,height+1);
     }
     ctx.fillStyle=this.palette.ink;ctx.font='11px system-ui,sans-serif';
-    ctx.textAlign='right';ctx.fillText(
-      `${legend.label}: ${legend.occupiedCells} occupied cells`,this.width-14,this.height-15);
+    ctx.textAlign='right';ctx.fillText(visual.caption,this.width-14,this.height-15);
   }
   private drawTrails(t:Transform,dense:boolean):void {
     const ctx=this.ctx;
@@ -169,11 +184,13 @@ export class ReplayMapCanvas {
   private drawComparisonTrails(t:Transform):void {
     const timeline=this.comparison;
     if(!timeline)return;
+    // A timeline owns sealed samples; pan, zoom, and playback only change projection.
+    const paths=this.comparisonPaths??=Array.from({length:CAR_COUNT},
+      (_,slot)=>samplePolyline(timeline,slot as Slot,400));
     const ctx=this.ctx;
-    for(let slot=0;slot<CAR_COUNT;slot++) {
-      const line=samplePolyline(timeline,slot as Slot,400);
+    for(const line of paths) {
       if(line.points.length<2)continue;
-      ctx.beginPath();ctx.strokeStyle=COLORS[slot];ctx.globalAlpha=0.38;
+      ctx.beginPath();ctx.strokeStyle=COLORS[line.slot];ctx.globalAlpha=0.38;
       ctx.lineWidth=1.6;ctx.setLineDash([5,6]);
       for(let i=0;i<line.points.length;i++) {
         const p=worldToScreen(line.points[i],t);
