@@ -58,6 +58,21 @@ int main()
     }
     Require(groundCount == 1 && roadCount == 4 && barrierCount == 4,
             "exact expected ground, road and barrier style grouping");
+    // Keep the exact original transforms: gameplay sampling and source
+    // construction must not drift when the same authoring data changes.
+    const double originalScaleX[] = {80.0, 80.0, 16.0, 16.0};
+    const double originalScaleY[] = {16.0, 16.0, 52.0, 52.0};
+    for (int i = 0; i < 4; ++i)
+    {
+        const auto block = PlannedCollisionBlock(i + 1);
+        const auto& slab = StarterRoadSlabs[i];
+        Require(block.Style == CollisionBlockStyle::Asphalt &&
+                block.Center.X == slab.Center.X && block.Center.Y == slab.Center.Y &&
+                block.Height == -22.0 && block.ScaleZ == 0.42 &&
+                block.ScaleX == originalScaleX[i] && block.ScaleY == originalScaleY[i] &&
+                block.ScaleX * 50.0 == slab.HalfX && block.ScaleY * 50.0 == slab.HalfY,
+                "pavement footprint reconstructs the exact authored cube transform");
+    }
     Require(audit.CollisionReady(),
             "portable geometry plan feeds strict startup acceptance");
 
