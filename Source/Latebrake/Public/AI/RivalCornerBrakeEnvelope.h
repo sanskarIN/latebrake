@@ -44,6 +44,7 @@ inline constexpr double RivalEarlyBrakeMaximumCrossTrackCm = 620.0;
 inline constexpr double RivalCornerExitSpeedCmPerSecond = 1550.0;
 inline constexpr double RivalCornerRunThroughBufferCm = 550.0;
 inline constexpr double RivalBrakeForecastSafetyScale = 0.76;
+inline constexpr double RivalCornerBrakeSpeedBandCmPerSecond = 100.0;
 
 // Use the same approximate longitudinal braking base as the actual
 // player's/rival's source-level GripLimitedBraking policy, derated
@@ -148,21 +149,33 @@ inline RivalCornerBrakeResult ApplyRivalCornerBrakeEnvelope(
 
     const double runway = std::max(0.0,
         inboundRemaining - RivalCornerRunThroughBufferCm);
+    // On the same reference corner radius, lateral acceleration is
+    // proportional to speed squared. Use the same measured grip as the
+    // straight-line braking model, but never use a high-grip reading to
+    // exceed the calibrated nominal corner pace. Brake heat derates
+    // longitudinal deceleration only, not the tires' lateral capability.
+    const double lateralGripFraction = std::min(effectiveGrip, 1.0);
+    const double cornerSpeedSquared =
+        RivalCornerExitSpeedCmPerSecond * RivalCornerExitSpeedCmPerSecond *
+        lateralGripFraction;
     const double targetSpeed = std::sqrt(
-        RivalCornerExitSpeedCmPerSecond * RivalCornerExitSpeedCmPerSecond +
-        2.0 * safeBrakeDeceleration * runway);
+        cornerSpeedSquared + 2.0 * safeBrakeDeceleration * runway);
+    // Scale the speed band too. A fixed 1 m/s allowance could otherwise
+    // dominate the entire corner-speed budget on very poor grip.
+    const double speedBand = RivalCornerBrakeSpeedBandCmPerSecond *
+        std::sqrt(lateralGripFraction);
     if (!std::isfinite(targetSpeed))
     {
         return {};
     }
     bool requestedBrake = false;
-    if (sample.PlanarSpeedCmPerSecond > targetSpeed + 100.0)
+    if (sample.PlanarSpeedCmPerSecond > targetSpeed + speedBand)
     {
         command.Throttle = 0.0;
         command.Brake = true;
         requestedBrake = true;
     }
-    else if (sample.PlanarSpeedCmPerSecond >= targetSpeed - 100.0)
+    else if (sample.PlanarSpeedCmPerSecond >= targetSpeed - speedBand)
     {
         // Enter the deceleration envelope without making an unnecessary
         // throttle surge; never create more propulsion than the planner.
