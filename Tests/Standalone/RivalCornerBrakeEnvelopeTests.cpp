@@ -107,6 +107,89 @@ int main()
               "actual gate arrival never overwritten");
     }
 
+    // At the end of the protected runway, the old fixed corner speed
+    // incorrectly permitted unchanged throttle when lateral grip was low.
+    // Check every gate and all three factors independently against v^2/r.
+    for (int gate = 0; gate < CircuitGateCount; ++gate)
+    {
+        auto worn = Sample(gate, RivalCornerRunThroughBufferCm, 1000.0);
+        for (double RivalCornerBrakeSample::* factor : {
+                 &RivalCornerBrakeSample::SurfaceGrip,
+                 &RivalCornerBrakeSample::TireGrip,
+                 &RivalCornerBrakeSample::ImpactGrip})
+        {
+            worn.*factor = 0.25;
+            const auto result = ApplyRivalCornerBrakeEnvelope(driving, worn);
+            Check(result.Valid && result.InboundCorner &&
+                  std::abs(result.BrakeEnvelopeSpeedCmPerSecond - 775.0) < 1.0e-9 &&
+                  result.AnticipatoryBrake && result.Command.Throttle == 0.0,
+                  "quarter grip halves the corner limit and requests braking");
+            worn.*factor = 1.0;
+        }
+
+        const auto nominal = ApplyRivalCornerBrakeEnvelope(driving, worn);
+        worn.BrakeHeatMultiplier = 0.2;
+        const auto hot = ApplyRivalCornerBrakeEnvelope(driving, worn);
+        Check(hot.Valid && hot.BrakeEnvelopeSpeedCmPerSecond ==
+                  nominal.BrakeEnvelopeSpeedCmPerSecond &&
+              hot.SafeDecelerationCmPerSecondSquared <
+                  nominal.SafeDecelerationCmPerSecondSquared,
+              "brake heat changes deceleration, not lateral corner capacity");
+        worn.SurfaceGrip = 2.0;
+        worn.TireGrip = 2.0;
+        worn.ImpactGrip = 2.0;
+        const auto highGrip = ApplyRivalCornerBrakeEnvelope(driving, worn);
+        Check(highGrip.Valid &&
+              std::abs(highGrip.BrakeEnvelopeSpeedCmPerSecond -
+                       RivalCornerExitSpeedCmPerSecond) < 1.0e-9,
+              "grip above reference cannot raise the nominal corner speed");
+
+        worn.SurfaceGrip = 0.05;
+        worn.TireGrip = 0.05;
+        worn.ImpactGrip = 0.05;
+        worn.PlanarSpeedCmPerSecond = 30.0;
+        const auto degraded = ApplyRivalCornerBrakeEnvelope(driving, worn);
+        Check(degraded.Valid && degraded.BrakeEnvelopeSpeedCmPerSecond < 18.0 &&
+              degraded.AnticipatoryBrake,
+              "scaled deadband never masks a severe low-grip overspeed");
+    }
+
+    // The speed envelope must be nonincreasing toward the gate, and
+    // nondecreasing with grip at every point, under both brake modes.
+    for (const bool arcade : {true, false})
+    {
+        for (int gate = 0; gate < CircuitGateCount; ++gate)
+        {
+            for (int i = 0; i < 128; ++i)
+            {
+                const double grip = 0.05 + 1.85 * i / 128.0;
+                const double distance = 575.0 + 25.0 * i;
+                auto input = Sample(gate, distance, 2000.0, grip, 0.75);
+                input.ArcadeHandling = arcade;
+                const auto current = ApplyRivalCornerBrakeEnvelope(driving, input);
+                const double predictedSquare =
+                    RivalCornerExitSpeedCmPerSecond * RivalCornerExitSpeedCmPerSecond *
+                        std::min(grip, 1.0) +
+                    2.0 * current.SafeDecelerationCmPerSecondSquared *
+                        (distance - RivalCornerRunThroughBufferCm);
+                Check(current.Valid && current.InboundCorner &&
+                      std::abs(current.BrakeEnvelopeSpeedCmPerSecond *
+                                current.BrakeEnvelopeSpeedCmPerSecond - predictedSquare) < 1.0e-7,
+                      "combined lateral limit and longitudinal speed matches energy oracle");
+                input.SurfaceGrip += 0.05;
+                const auto stickier = ApplyRivalCornerBrakeEnvelope(driving, input);
+                input.Position = Approach(gate, distance - 20.0);
+                const auto closer = ApplyRivalCornerBrakeEnvelope(driving, input);
+                Check(stickier.Valid && closer.Valid &&
+                      stickier.BrakeEnvelopeSpeedCmPerSecond >=
+                          current.BrakeEnvelopeSpeedCmPerSecond &&
+                      closer.BrakeEnvelopeSpeedCmPerSecond <=
+                          stickier.BrakeEnvelopeSpeedCmPerSecond,
+                      "envelope is monotone in grip and remaining runway");
+            }
+        }
+    }
+
     // A service-brake chassis and the autonomous corner forecast MUST
     // share the same measured road*tire*damage grip, especially below
     // the old artificial 10% floor. Higher estimated grip must never
