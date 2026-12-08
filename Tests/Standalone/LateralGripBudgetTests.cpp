@@ -44,7 +44,9 @@ int main()
             "zero measured lateral movement cannot invent a force");
     const auto ordinary = sample(50.0);
     Require(ordinary.Valid && ordinary.RightForce < 0.0 &&
-            Near(ordinary.AppliedLateralDeceleration, 425.0) &&
+            Near(ordinary.RequestedLateralDeceleration, 425.0) &&
+            Near(ordinary.AppliedLateralDeceleration,
+                 50.0 * -std::expm1(-8.5 / 60.0) * 60.0) &&
             !ordinary.GripLimited,
             "small lateral slip gets continuous bounded correction");
     const auto sliding = sample(3000.0);
@@ -100,9 +102,53 @@ int main()
 
     const auto creeping = sample(20.0, 8.5, 1.0, 0.0, true, false, 0.1);
     Require(creeping.Valid && Near(
-        creeping.AppliedLateralDeceleration, 160.0) &&
+        creeping.AppliedLateralDeceleration,
+        20.0 * -std::expm1(-8.5 * 0.1) / 0.1) &&
         std::abs(creeping.RightForce) * 0.1 / 1100.0 < 20.0,
         "0.1s frame cannot flip sideways velocity through excess impulse");
+    const auto strongCorrection = sample(20.0, 45.0, 1.0, 0.0, true, false, 0.1);
+    Require(strongCorrection.Valid &&
+            Near(strongCorrection.AppliedLateralDeceleration, 160.0),
+            "an 80% per-frame reserve still limits exceptionally fast damping");
+
+    // In the intended unsaturated and crossover cases, the capped
+    // differential equation is a semigroup, unlike the old frame request.
+    // The pointwise force cap and the 80% guard are intentionally unchanged.
+    double maximumPartitionError = 0.0;
+    for (int i = 0; i < 2400; ++i)
+    {
+        const double initial = 10.0 + (i % 240) * 1.75;
+        const double rate = 3.0 + (i % 12) * 0.75;
+        const double grip = 0.3 + (i % 10) * 0.07;
+        const double brake = (i % 20) * 30.0;
+        const bool arcade = i % 2 == 0;
+        const bool handbrake = i % 7 == 0;
+        const auto one = sample(initial, rate, grip, brake, arcade, handbrake, 0.1);
+        double split = initial;
+        for (const double dt : {0.013, 0.027, 0.041, 0.019})
+        {
+            const auto part = sample(split, rate, grip, brake, arcade, handbrake, dt);
+            Require(part.Valid, "partitioned frame must stay qualified");
+            split -= part.AppliedLateralDeceleration * dt;
+        }
+        const double expected = initial - one.AppliedLateralDeceleration * 0.1;
+        maximumPartitionError = std::max(maximumPartitionError, std::abs(expected - split));
+        Require(one.Valid && Near(expected, split, 1.0e-10),
+                "qualifying split steps retain the same dissipative impulse");
+    }
+    // The 200 cm/s sample begins above the cap and crosses below it in 0.1 s.
+    const double threshold = ArcadeLateralAccelerationBudget / 8.5;
+    const double cappedTime = (200.0 - threshold) / ArcadeLateralAccelerationBudget;
+    const double analyticTail = threshold * std::exp(-8.5 * (0.1 - cappedTime));
+    const auto crossover = sample(200.0, 8.5, 1.0, 0.0, true, false, 0.1);
+    Require(crossover.Valid &&
+            Near(200.0 - crossover.AppliedLateralDeceleration * 0.1, analyticTail),
+            "a step crossing the cap uses the exact exponential tail");
+
+    const auto tinyStep = sample(50.0, 8.5, 1.0, 0.0, true, false, 1.0e-20);
+    Require(tinyStep.Valid && Near(tinyStep.AppliedLateralDeceleration, 425.0),
+            "expm1 preserves real force at a very small timestep");
+
     const auto nonfinite = std::numeric_limits<double>::quiet_NaN();
     Require(!sample(nonfinite).Valid &&
             !sample(1000.0, nonfinite).Valid &&
@@ -136,6 +182,7 @@ int main()
         if (side < 0.0) Require(q.RightForce >= 0.0,
             "leftward slip never receives leftward fake propulsion");
     }
-    std::cout << "Lateral friction-circle budget validated.\n";
+    std::cout << "Lateral friction-circle budget validated; 2400 partition cases, "
+              << "maximum terminal slip error " << maximumPartitionError << " cm/s.\n";
     return EXIT_SUCCESS;
 }
