@@ -34,6 +34,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 
 using namespace latebrake::racecraft;
 
@@ -212,6 +213,137 @@ static void TestVehicleEngineering()
           force.TotalDownforceN>=0.0 &&
           !force.AuthoritativeChaosForce,
           "real-input air drag does not claim Chaos forces");
+}
+static GearboxObservation QualifiedGearboxFrame(int gear)
+{
+    GearboxObservation frame;
+    frame.ObservedGear = gear;
+    frame.RequestedGear = gear;
+    frame.EngineRpm = 4000.0;
+    frame.EngineTorqueNm = 200.0;
+    frame.DeltaSeconds = 0.02;
+    frame.EngineRunning = true;
+    frame.PhysicalGearReadoutReady = true;
+    frame.EngineQualified = true;
+    return frame;
+}
+
+static void TestClutchEnergyAndShiftProtection()
+{
+    GearboxParameters manual;
+    manual.Automatic = false;
+    GearboxController gearbox;
+    Check(gearbox.Configure(manual), "manual gearbox configuration");
+    auto frame = QualifiedGearboxFrame(-1);
+    const double reverseRatio = GearRatio(manual.Ratios, -1);
+    frame.EstimatedDrivenWheelRpm = frame.EngineRpm / reverseRatio;
+    auto output = gearbox.Step(frame);
+    Check(output.Valid && output.WheelTorqueNm < 0.0 &&
+          output.SlipPowerWatts < 1.0e-9 &&
+          !output.ActualGearAuthority,
+          "synchronous reverse delivers signed wheel torque without clutch heat");
+
+    gearbox.Reset();
+    frame = QualifiedGearboxFrame(0);
+    output = gearbox.Step(frame);
+    Check(output.Valid && output.WheelTorqueNm == 0.0 &&
+          output.ClutchEngagement == 0.0 && output.ClutchHeatJ == 0.0 &&
+          CalculateClutchSlipPower(4000.0, 200.0, 0.0, 200.0) == 0.0,
+          "neutral has no torque path, including in the standalone helper");
+
+    frame = QualifiedGearboxFrame(2);
+    frame.EstimatedDrivenWheelRpm = 300.0;
+    gearbox.Reset();
+    const auto cool = gearbox.Step(frame);
+    gearbox.Reset();
+    frame.MeasuredClutchTemperatureC = manual.ClutchOverheatCriticalC;
+    const auto hot = gearbox.Step(frame);
+    const double torqueAtClutch = hot.WheelTorqueNm /
+        (hot.EffectiveRatio * hot.GearboxEfficiency);
+    const double expectedHeat = std::abs(
+        (frame.EngineRpm - frame.EstimatedDrivenWheelRpm * hot.EffectiveRatio) *
+        (TwoPi / 60.0) * torqueAtClutch * frame.DeltaSeconds);
+    Check(cool.Valid && hot.Valid && hot.Overheated &&
+          std::abs(hot.WheelTorqueNm / cool.WheelTorqueNm - 0.35) < 1.0e-12 &&
+          std::abs(hot.ClutchHeatJ - expectedHeat) < 1.0e-10 &&
+          std::abs(hot.ClutchHeatJ / cool.ClutchHeatJ - 0.35) < 1.0e-12,
+          "clutch fade scales both delivered torque and dissipated energy");
+
+    for (std::uint32_t i = 0; i < 4096; ++i)
+    {
+        const double engine = 450.0 + static_cast<double>(i % 97) * 83.0;
+        const double wheel = -1000.0 + static_cast<double>(i % 61) * 33.0;
+        const double ratio = 0.5 + static_cast<double>(i % 31) * 0.4;
+        const double torque = -400.0 + static_cast<double>(i % 23) * 36.0;
+        const long double expected = std::abs(
+            (static_cast<long double>(engine) -
+             static_cast<long double>(wheel) * ratio) *
+            (static_cast<long double>(TwoPi) / 60.0L) * torque);
+        const double forward = CalculateClutchSlipPower(engine, wheel, ratio, torque);
+        const double reverse = CalculateClutchSlipPower(engine, -wheel, -ratio, torque);
+        Check(forward >= 0.0 && forward == reverse &&
+              std::abs(static_cast<long double>(forward) - expected) <=
+                  1.0e-11L * (1.0L + expected),
+              "signed slip matches reference in forward and mirrored reverse");
+    }
+
+    Check(gearbox.Configure({}), "automatic gearbox configuration");
+    frame = QualifiedGearboxFrame(2);
+    frame.EngineRpm = 1900.0;
+    frame.EstimatedDrivenWheelRpm = 800.0;
+    output = gearbox.Step(frame);
+    Check(output.Valid && output.UnsafeCouplingRequested &&
+          !output.ShiftInProgress && output.CommandedGear == 2 &&
+          gearbox.StateSnapshot().RejectedShifts == 1,
+          "automatic downshift vetoes ratio-projected over-rev");
+
+    frame.EstimatedDrivenWheelRpm = 100.0;
+    for (int i = 0; i < 35; ++i)
+    {
+        output = gearbox.Step(frame);
+        frame.ObservedGear = output.CommandedGear;
+    }
+    Check(output.Valid && output.CommandedGear == 1 &&
+          gearbox.StateSnapshot().Downshifts == 1 &&
+          gearbox.StateSnapshot().Upshifts == 0,
+          "safe forward downshift counts using the latched origin and destination");
+
+    Check(gearbox.Configure(manual), "qualified pending shift configuration");
+    frame = QualifiedGearboxFrame(2);
+    frame.RequestedGear = 1;
+    frame.EstimatedDrivenWheelRpm = 100.0;
+    output = gearbox.Step(frame);
+    Check(output.ShiftInProgress, "safe shift begins");
+    frame.RequestedGear = 2;
+    frame.EstimatedDrivenWheelRpm = 800.0;
+    output = gearbox.Step(frame);
+    Check(output.Valid && output.UnsafeCouplingRequested &&
+          output.Phase == GearboxPhase::Fault && output.CommandedGear == 0 &&
+          output.WheelTorqueNm == 0.0 && output.ClutchHeatJ == 0.0,
+          "latched shift faults open if wheel acceleration makes coupling unsafe");
+
+    manual.ManualShiftMaximumSpeedCmS = 1000.0;
+    Check(gearbox.Configure(manual), "manual speed gate configuration");
+    frame = QualifiedGearboxFrame(2);
+    frame.RequestedGear = 1;
+    frame.MeasuredVehicleSpeedCmS = -1100.0;
+    output = gearbox.Step(frame);
+    Check(output.Valid && output.UnsafeCouplingRequested &&
+          output.CommandedGear == 2,
+          "manual speed gate uses speed magnitude, not direction");
+    frame.RequestedGear = 0;
+    output = gearbox.Step(frame);
+    Check(output.Valid && !output.UnsafeCouplingRequested,
+          "requesting neutral is exempt from the coupling gate");
+
+    manual.MaximumCoupledEngineRpm = std::numeric_limits<double>::quiet_NaN();
+    Check(!gearbox.Configure(manual), "nonfinite coupling threshold rejected");
+    manual.MaximumCoupledEngineRpm = 8500.0;
+    manual.ClutchOverheatCriticalC = manual.ClutchOverheatStartC;
+    Check(!gearbox.Configure(manual), "degenerate clutch fade bounds rejected");
+    manual.ClutchOverheatCriticalC = 240.0;
+    manual.Ratios.FinalDrive = std::numeric_limits<double>::max();
+    Check(!gearbox.Configure(manual), "overflowing overall ratios rejected");
 }
 static void TestTrafficSafetyAndEvidence()
 {
@@ -539,6 +671,7 @@ int main()
 {
     TestRealRoadAndPlans();
     TestVehicleEngineering();
+    TestClutchEnergyAndShiftProtection();
     TestTrafficSafetyAndEvidence();
     TestContactAndThermalIntegrity();
     std::cout<<"Extended physical racecraft tests passed.\n";
