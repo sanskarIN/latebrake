@@ -9,6 +9,11 @@
 namespace latebrake::racecraft
 {
 inline constexpr int GearboxMaximumForwardGears = 8;
+inline bool ValidOverallGearRatio(double ratio) noexcept
+{
+    // Reject malformed tuning before multiplying by measured RPM or torque.
+    return Finite(ratio) && ratio >= 0.01 && ratio <= 1000.0;
+}
 struct GearboxRatios final
 {
     std::array<double, GearboxMaximumForwardGears> Forward{{
@@ -44,6 +49,7 @@ struct GearboxParameters final
     bool Automatic = true;
     bool AllowReverse = true;
     bool AllowSkipShift = false;
+    double MaximumCoupledEngineRpm = 8500.0;
 };
 struct GearboxObservation final
 {
@@ -51,7 +57,7 @@ struct GearboxObservation final
     double RequestedThrottle = 0.0;
     double RequestedClutch = 0.0;
     double MeasuredVehicleSpeedCmS = 0.0;
-    double EstimatedDrivenWheelRpm = 0.0;
+    double EstimatedDrivenWheelRpm = 0.0; // Signed; reverse travel is negative.
     double EngineTorqueNm = 0.0;
     double MeasuredClutchTemperatureC = 70.0;
     double DeltaSeconds = 0.0;
@@ -81,6 +87,7 @@ struct GearboxState final
     int Downshifts = 0;
     int RejectedShifts = 0;
     bool ManualShiftPending = false;
+    int ShiftOriginGear = 0;
 };
 struct GearboxOutput final
 {
@@ -102,6 +109,7 @@ struct GearboxOutput final
     bool UnsafeReverseRequested = false;
     bool ActualGearAuthority = false;
     bool Valid = false;
+    bool UnsafeCouplingRequested = false;
 };
 inline bool ValidGearboxParameters(GearboxParameters s) noexcept
 {
@@ -109,6 +117,7 @@ inline bool ValidGearboxParameters(GearboxParameters s) noexcept
         s.Ratios.ForwardCount > GearboxMaximumForwardGears ||
         !Finite(s.Ratios.Reverse) || s.Ratios.Reverse <= 0.0 ||
         !Finite(s.Ratios.FinalDrive) || s.Ratios.FinalDrive <= 0.0 ||
+        !ValidOverallGearRatio(s.Ratios.Reverse * s.Ratios.FinalDrive) ||
         !Finite(s.ClutchMaximumTorqueNm) ||
         s.ClutchMaximumTorqueNm <= 0.0 ||
         !Finite(s.ClutchEngagePerSecond) ||
@@ -129,7 +138,16 @@ inline bool ValidGearboxParameters(GearboxParameters s) noexcept
         s.ShiftCooldownSeconds < 0.0 ||
         !Finite(s.AutomaticUpshiftRpm) ||
         !Finite(s.AutomaticDownshiftRpm) ||
+        s.AutomaticDownshiftRpm < 0.0 ||
         s.AutomaticUpshiftRpm <= s.AutomaticDownshiftRpm ||
+        !Finite(s.MaximumCoupledEngineRpm) ||
+        s.MaximumCoupledEngineRpm <= 0.0 ||
+        s.MaximumCoupledEngineRpm > 30000.0 ||
+        !Finite(s.ManualShiftMaximumSpeedCmS) ||
+        s.ManualShiftMaximumSpeedCmS <= 0.0 ||
+        !Finite(s.ClutchOverheatStartC) ||
+        !Finite(s.ClutchOverheatCriticalC) ||
+        s.ClutchOverheatCriticalC <= s.ClutchOverheatStartC ||
         !Finite(s.ReverseMaximumSpeedCmS) ||
         s.ReverseMaximumSpeedCmS <= 0.0 ||
         !Finite(s.GearboxEfficiency) ||
@@ -141,7 +159,8 @@ inline bool ValidGearboxParameters(GearboxParameters s) noexcept
     for (int i = 0; i < s.Ratios.ForwardCount; ++i)
     {
         if (!Finite(s.Ratios.Forward[static_cast<std::size_t>(i)]) ||
-            s.Ratios.Forward[static_cast<std::size_t>(i)] <= 0.0)
+            !ValidOverallGearRatio(s.Ratios.Forward[static_cast<std::size_t>(i)] *
+                s.Ratios.FinalDrive))
             return false;
     }
     return true;
@@ -181,7 +200,9 @@ inline bool ValidGearboxObservation(
 inline double GearRatio(
     const GearboxRatios& ratios, int gear) noexcept
 {
-    if (gear < -1 || gear > ratios.ForwardCount)
+    if (ratios.ForwardCount < 1 ||
+        ratios.ForwardCount > GearboxMaximumForwardGears ||
+        gear < -1 || gear > ratios.ForwardCount)
         return 0.0;
     if (gear == 0) return 0.0;
     if (gear == -1) return -ratios.Reverse *
@@ -212,12 +233,22 @@ inline double CalculateClutchSlipPower(
     double ratio, double transmittedTorqueNm) noexcept
 {
     if (!Finite(engineRpm) || !Finite(wheelRpm) ||
-        !Finite(ratio) || !Finite(transmittedTorqueNm))
+        !Finite(ratio) || !Finite(transmittedTorqueNm) ||
+        ratio == 0.0 || transmittedTorqueNm == 0.0)
         return 0.0;
+    // Signed wheel RPM and signed overall ratio are measured in the
+    // same wheel-axis convention. Both signs reverse in coupled reverse.
     const double radPerSecond =
-        (engineRpm - wheelRpm * std::abs(ratio)) *
-        TwoPi / 60.0;
-    return std::abs(radPerSecond * transmittedTorqueNm);
+        (engineRpm - wheelRpm * ratio) * (TwoPi / 60.0);
+    const double power = std::abs(radPerSecond * transmittedTorqueNm);
+    return Finite(power) ? power : 0.0;
+}
+inline bool GearboxShiftInProgress(GearboxPhase phase) noexcept
+{
+    return phase == GearboxPhase::Release ||
+        phase == GearboxPhase::Disengaged ||
+        phase == GearboxPhase::Selecting ||
+        phase == GearboxPhase::Engaging;
 }
 class GearboxController final
 {
@@ -262,19 +293,31 @@ public:
             ChooseAutomaticGear(
                 frame, Settings, State.CurrentGear) :
             frame.RequestedGear;
-        output.UnsafeReverseRequested =
-            desired == -1 &&
-            (std::abs(frame.MeasuredVehicleSpeedCmS) >
-                Settings.ReverseMaximumSpeedCmS ||
-             !Settings.AllowReverse);
-        if (output.UnsafeReverseRequested)
+        const auto unsafeReverse = [&](int gear)
         {
-            ++ReverseVetoes;
-            ++State.RejectedShifts;
-        }
+            return gear == -1 &&
+                (std::abs(frame.MeasuredVehicleSpeedCmS) >
+                    Settings.ReverseMaximumSpeedCmS || !Settings.AllowReverse);
+        };
+        const auto unsafeCoupling = [&](int gear)
+        {
+            if (gear == 0) return false; // Neutral cannot couple.
+            const double targetRpm = std::abs(
+                frame.EstimatedDrivenWheelRpm * GearRatio(Settings.Ratios, gear));
+            return targetRpm > Settings.MaximumCoupledEngineRpm ||
+                (!Settings.Automatic &&
+                 std::abs(frame.MeasuredVehicleSpeedCmS) >
+                    Settings.ManualShiftMaximumSpeedCmS);
+        };
+        output.UnsafeReverseRequested = unsafeReverse(desired);
+        output.UnsafeCouplingRequested =
+            desired != State.CurrentGear && unsafeCoupling(desired);
+        const bool rejectedRequest =
+            output.UnsafeReverseRequested || output.UnsafeCouplingRequested;
+        if (output.UnsafeReverseRequested) ++ReverseVetoes;
+        if (rejectedRequest) ++State.RejectedShifts;
         const bool shouldShift =
-            desired != State.CurrentGear &&
-            !output.UnsafeReverseRequested &&
+            desired != State.CurrentGear && !rejectedRequest &&
             (Settings.AllowSkipShift ||
              std::abs(desired - State.CurrentGear) <= 1) &&
             State.CooldownRemainingSeconds <= 0.0;
@@ -283,16 +326,31 @@ public:
              State.Phase == GearboxPhase::Neutral))
         {
             State.TargetGear = desired;
+            State.ShiftOriginGear = State.CurrentGear;
             State.Phase = GearboxPhase::Release;
             State.ShiftTimerSeconds = 0.0;
         }
         const double dt = frame.DeltaSeconds;
         State.CooldownRemainingSeconds = std::max(
             0.0, State.CooldownRemainingSeconds - dt);
-        if (State.Phase == GearboxPhase::Release ||
-            State.Phase == GearboxPhase::Disengaged ||
-            State.Phase == GearboxPhase::Selecting ||
-            State.Phase == GearboxPhase::Engaging)
+        if (GearboxShiftInProgress(State.Phase) &&
+            (unsafeCoupling(State.TargetGear) || unsafeReverse(State.TargetGear)))
+        {
+            // The wheels can accelerate while the clutch is open. Recheck
+            // the latched target, not just this frame's new selector demand.
+            if (unsafeReverse(State.TargetGear) && !output.UnsafeReverseRequested)
+            {
+                output.UnsafeReverseRequested = true;
+                ++ReverseVetoes;
+            }
+            if (unsafeCoupling(State.TargetGear))
+                output.UnsafeCouplingRequested = true;
+            State.Phase = GearboxPhase::Fault;
+            State.ClutchEngagement = 0.0;
+            State.TargetGear = 0;
+            if (!rejectedRequest) ++State.RejectedShifts;
+        }
+        if (GearboxShiftInProgress(State.Phase))
         {
             State.ShiftTimerSeconds += dt;
             TotalShiftSeconds += dt;
@@ -330,10 +388,13 @@ public:
                     State.Phase = GearboxPhase::Cooldown;
                     State.CooldownRemainingSeconds =
                         Settings.ShiftCooldownSeconds;
-                    if (desired > 0)
-                        ++State.Upshifts;
-                    else
-                        ++State.Downshifts;
+                    if (State.ShiftOriginGear > 0 && State.TargetGear > 0)
+                    {
+                        if (State.TargetGear > State.ShiftOriginGear)
+                            ++State.Upshifts;
+                        if (State.TargetGear < State.ShiftOriginGear)
+                            ++State.Downshifts;
+                    }
                 }
             }
             if (State.ShiftTimerSeconds >
@@ -349,13 +410,18 @@ public:
             State.Phase = GearboxPhase::Engaged;
         const double ratio = GearRatio(
             Settings.Ratios, State.CurrentGear);
-        const double clutchDemand =
+        const double clutchDemand = ratio == 0.0 ? 0.0 :
             std::clamp(State.ClutchEngagement *
                 (1.0 - frame.RequestedClutch), 0.0, 1.0);
+        const double fade = Smoothstep(
+            Settings.ClutchOverheatStartC,
+            Settings.ClutchOverheatCriticalC,
+            frame.MeasuredClutchTemperatureC);
+        // Use the same post-fade interface torque in heat and wheel power.
         const double transmitted = std::clamp(
             frame.EngineTorqueNm * clutchDemand,
             -Settings.ClutchMaximumTorqueNm,
-            Settings.ClutchMaximumTorqueNm);
+            Settings.ClutchMaximumTorqueNm) * (1.0 - 0.65 * fade);
         output.ClutchHeatJ = CalculateClutchSlipPower(
             frame.EngineRpm,
             frame.EstimatedDrivenWheelRpm,
@@ -366,15 +432,10 @@ public:
             SafeDivision(output.ClutchHeatJ, dt);
         MaximumSlipPowerWatts = std::max(
             MaximumSlipPowerWatts, output.SlipPowerWatts);
-        const double fade = Smoothstep(
-            Settings.ClutchOverheatStartC,
-            Settings.ClutchOverheatCriticalC,
-            frame.MeasuredClutchTemperatureC);
         output.DrivelineLossNm =
             Settings.DrivelineRotationalLossNm * Sign(ratio);
         output.WheelTorqueNm =
-            ratio * transmitted * Settings.GearboxEfficiency *
-            (1.0 - 0.65 * fade);
+            ratio * transmitted * Settings.GearboxEfficiency;
         output.EffectiveRatio = ratio;
         output.ClutchEngagement = clutchDemand;
         output.PredictedWheelRpm =
@@ -389,11 +450,7 @@ public:
         output.CommandedGear = State.TargetGear;
         output.ActualMeasuredGear = frame.ObservedGear;
         output.Phase = State.Phase;
-        output.ShiftInProgress =
-            State.Phase == GearboxPhase::Release ||
-            State.Phase == GearboxPhase::Disengaged ||
-            State.Phase == GearboxPhase::Selecting ||
-            State.Phase == GearboxPhase::Engaging;
+        output.ShiftInProgress = GearboxShiftInProgress(State.Phase);
         output.Overheated = fade >= 0.95;
         output.ActualGearAuthority = false;
         output.Valid = Finite(output.WheelTorqueNm) &&
