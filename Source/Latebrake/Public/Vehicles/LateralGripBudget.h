@@ -44,6 +44,34 @@ inline constexpr double ArcadeCombinedGripBudget = 1550.0;
 inline constexpr double SimulationCombinedGripBudget = 1350.0;
 inline constexpr double HandbrakeLateralGripFraction = 0.42;
 
+// Mean deceleration of dv/dt = -min(rate*v, available) for one frame
+// of fixed grip and braking. At high slip, the contact cap holds until
+// v reaches available/rate; the remaining time follows exponential decay.
+inline double MeanDissipativeLateralDeceleration(
+    double slip, double rate, double available, double dt) noexcept
+{
+    const double initialRequest = slip * rate;
+    if (initialRequest == 0.0 || available == 0.0)
+        return 0.0;
+
+    const auto meanRatio = [rate](double duration) noexcept
+    {
+        const double step = rate * duration;
+        return step == 0.0 ? 1.0 : -std::expm1(-step) / step;
+    };
+    if (initialRequest <= available)
+        return initialRequest * meanRatio(dt);
+
+    const double cappedSlip = slip - available / rate;
+    if (cappedSlip >= available * dt)
+        return available;
+
+    const double cappedFraction = cappedSlip / (available * dt);
+    const double linearFraction = 1.0 - cappedFraction;
+    return available * (cappedFraction +
+        linearFraction * meanRatio(dt * linearFraction));
+}
+
 inline LateralGripOutput CalculateLateralGripForce(
     LateralGripSample sample) noexcept
 {
@@ -69,8 +97,8 @@ inline LateralGripOutput CalculateLateralGripForce(
     }
 
     const double lateral = std::abs(sample.LateralCmPerSecond);
-    const double rawRequest = lateral *
-        sample.SlipDampingRatePerSecond * sample.GripScale;
+    const double dampingRate = sample.SlipDampingRatePerSecond * sample.GripScale;
+    const double rawRequest = lateral * dampingRate;
     const double nominalLateral =
         (sample.ArcadeHandling ? ArcadeLateralAccelerationBudget
                                : SimulationLateralAccelerationBudget) *
@@ -96,7 +124,9 @@ inline LateralGripOutput CalculateLateralGripForce(
     // frame. Existing Chaos collision impulses remain independent.
     const double frameLimit = sample.DeltaSeconds > 0.0
         ? 0.8 * lateral / sample.DeltaSeconds : 0.0;
-    const double applied = std::min({rawRequest, available, frameLimit});
+    const double mean = MeanDissipativeLateralDeceleration(
+        lateral, dampingRate, available, sample.DeltaSeconds);
+    const double applied = std::min({mean, available, frameLimit});
     const double force = lateral <= 1.0e-9 ? 0.0 :
         -std::copysign(applied * sample.ChassisMassKg,
             sample.LateralCmPerSecond);
