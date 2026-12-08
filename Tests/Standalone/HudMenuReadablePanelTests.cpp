@@ -57,7 +57,7 @@ void CheckView(double w,double h,bool touch)
 }
 void Screens()
 {
-    for(const auto size:{
+    for(const auto& size:{
         std::pair<int,int>{900,600},{1280,720},{1920,1080},
         {640,360},{540,960},{1080,2400},{2560,1440},
         {240,240},{3840,2160}
