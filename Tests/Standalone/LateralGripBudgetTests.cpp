@@ -122,12 +122,12 @@ int main()
         const double grip = 0.3 + (i % 10) * 0.07;
         const double brake = (i % 20) * 30.0;
         const bool arcade = i % 2 == 0;
-        const bool handbrake = i % 7 == 0;
-        const auto one = sample(initial, rate, grip, brake, arcade, handbrake, 0.1);
+        const bool useHandbrake = i % 7 == 0;
+        const auto one = sample(initial, rate, grip, brake, arcade, useHandbrake, 0.1);
         double split = initial;
         for (const double dt : {0.013, 0.027, 0.041, 0.019})
         {
-            const auto part = sample(split, rate, grip, brake, arcade, handbrake, dt);
+            const auto part = sample(split, rate, grip, brake, arcade, useHandbrake, dt);
             Require(part.Valid, "partitioned frame must stay qualified");
             split -= part.AppliedLateralDeceleration * dt;
         }
