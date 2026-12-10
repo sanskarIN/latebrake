@@ -213,3 +213,37 @@ const officialChanges = [
 for (const [name, apply, expression] of officialChanges) {
   denied('deny official ' + name, {kind:'official', apply}, expression);
 }
+
+test('v0.6.1 audit accepts only its exact source notes and direct zero-asset prerelease', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const notesPath = 'docs/releases/v0.6.1.md';
+  assert.deepEqual(classifySourceTag('v0.6.1'), {kind:'official-source', notesPath});
+  for (const tag of ['v0.6.0', 'v0.6.2', 'v0.6.1-test.1', 'v0.6.1/other']) {
+    assert.throws(() => classifySourceTag(tag), /Only v0.5.N/);
+  }
+  const sourceNotes = fs.readFileSync(path.join(__dirname,'../..',notesPath),'utf8');
+  const makeFixture = () => {
+    const f = official();
+    f.tag = f.release.tag_name = 'v0.6.1';
+    f.release.name = 'LateBrake v0.6.1 — Vehicle Dynamics & Racing Intelligence';
+    f.sourceNotes = f.release.body = sourceNotes;
+    return f;
+  };
+  assert.equal(verifyPublishedSourceRelease(makeFixture()).sha, MAIN);
+  for (const edit of [
+    f=>{f.release.target_commitish='main';},
+    f=>{f.reference.object.type='tag';},
+    f=>{f.reference.object.sha='b'.repeat(40);},
+    f=>{f.release.body+=' ';},
+    f=>{f.sourceNotes=undefined;},
+    f=>{f.release.assets=[{name:'build.zip'}];},
+    f=>{f.release.prerelease=false;},
+    f=>{f.release.draft=true;},
+    f=>{f.sourceNotes=f.release.body=sourceNotes.replace('NOT a playable game build','Playable');},
+  ]) {
+    const f=makeFixture();
+    edit(f);
+    assert.throws(()=>verifyPublishedSourceRelease(f));
+  }
+});
