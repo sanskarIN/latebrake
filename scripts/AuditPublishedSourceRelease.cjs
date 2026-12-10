@@ -5,6 +5,7 @@
 // A passing metadata audit is NOT Unreal 5.8, UHT, Win64, or playable-game QA.
 const SHA40 = /^[0-9a-f]{40}$/;
 const OFFICIAL_SOURCE_TAG = /^v0\.5\.\d+$/;
+const V061_SOURCE_TAG = 'v0.6.1';
 
 // This is an immutable, explicitly pinned historical SOURCE-TEST snapshot.
 // Its release was created against "main" and its source commit did not have
@@ -50,7 +51,8 @@ function requireState(condition, message) {
 }
 
 function classifySourceTag(tag) {
-  if (typeof tag === 'string' && OFFICIAL_SOURCE_TAG.test(tag)) {
+  if (tag === V061_SOURCE_TAG ||
+      (typeof tag === 'string' && OFFICIAL_SOURCE_TAG.test(tag))) {
     return {kind: 'official-source', notesPath: 'docs/releases/' + tag + '.md'};
   }
   if (tag === REVIEWED_TEST_TAG) {
@@ -59,7 +61,7 @@ function classifySourceTag(tag) {
   if (tag === LEGACY_TEST_TAG) {
     return {kind: 'legacy-source-test', notesPath: null};
   }
-  throw new Error('Only v0.5.N source tags and the pinned v0.5.100-test.1 snapshot are accepted.');
+  throw new Error('Only v0.5.N source tags, the two pinned test tags, and v0.6.1 are accepted.');
 }
 
 function verifyPublishedSourceRelease({tag, reference, release, sourceNotes}) {
