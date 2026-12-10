@@ -515,8 +515,19 @@ inline double SignedShortestLapDistance(double a, double b,
 {
     if (!Finite(a) || !Finite(b) || !Finite(lapCm) ||
         lapCm <= PhysicsEpsilon) return 0.0;
-    return WrapDistance(b - a + lapCm * 0.5, lapCm) -
-        lapCm * 0.5;
+    double delta = b - a;
+    if (!Finite(delta))
+    {
+        // Each reduced endpoint lies within half a lap, so this
+        // subtraction cannot overflow for a finite lap length.
+        delta = std::remainder(b, lapCm) - std::remainder(a, lapCm);
+    }
+    // Reducing the delta directly avoids losing small motion by adding
+    // half a lap first. Both antipodal directions still choose -halfLap.
+    const double wrapped = std::remainder(delta, lapCm);
+    const double halfLap = lapCm * 0.5;
+    if (wrapped == halfLap) return -halfLap;
+    return wrapped == 0.0 ? 0.0 : wrapped;
 }
 inline double IntegrateTrapezoid(double oldValue,
                                  double newValue,

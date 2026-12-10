@@ -65,6 +65,24 @@ static void TestPhysicalMathAndCircuit()
     Require(projection.Valid &&
             std::abs(projection.SignedSideCm - 10.0) < 1.e-9,
             "signed road projection");
+    // The shortest signed distance must not erase motion smaller than the
+    // rounding scale of the half-lap used to choose the wrap direction.
+    const double tiny = std::ldexp(1.0, -40);
+    Require(SignedShortestLapDistance(0.0, tiny, OriginalCircuitLapCm) == tiny,
+            "short positive motion is retained");
+    Require(SignedShortestLapDistance(tiny, 0.0, OriginalCircuitLapCm) == -tiny,
+            "short negative motion is retained");
+    Require(SignedShortestLapDistance(990.0, 10.0, 1000.0) == 20.0 &&
+            SignedShortestLapDistance(10.0, 990.0, 1000.0) == -20.0,
+            "lap seam crossing preserves travel direction");
+    Require(SignedShortestLapDistance(0.0, 500.0, 1000.0) == -500.0 &&
+            SignedShortestLapDistance(0.0, -500.0, 1000.0) == -500.0 &&
+            SignedShortestLapDistance(0.0, 1500.0, 1000.0) == -500.0,
+            "antipodal tie always chooses the negative half-lap");
+    const double extreme = std::ldexp(1.0, 1023);
+    Require(SignedShortestLapDistance(-extreme, extreme, 1000.0) == 216.0 &&
+            SignedShortestLapDistance(extreme, -extreme, 1000.0) == -216.0,
+            "finite inputs remain reliable when their difference overflows");
     Require(CircuitGeometryValid(), "original circuit topology is sound");
     const auto start = PoseAtDistance(0.0);
     Require(std::abs(start.Position.X - WestCenterX) < 1.e-9,
