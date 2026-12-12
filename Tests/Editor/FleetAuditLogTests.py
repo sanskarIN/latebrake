@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/AnalyzeFleetAudit.py"
@@ -179,6 +180,34 @@ class FleetAuditTests(unittest.TestCase):
         self.assertEqual(report["attempts"][0]["phase"], "running")
         with self.assertRaisesRegex(AUDIT.FleetAuditError, "no complete"):
             self.analyze([begin(), roster(), go()], require_finish=True)
+
+    def test_raw_utf8_bytes_bound_not_unicode_character_count(self):
+        marker = begin()
+        with patch.object(AUDIT, "MAX_MARKER_BYTES", len(marker.encode("utf-8")) + 1):
+            self.reject(["é" + marker], "oversized")
+        with patch.object(AUDIT, "MAX_LOG_BYTES", len(marker.encode("utf-8")) + 1):
+            self.reject([marker + "é"], "audit text exceeds bound")
+        with self.assertRaisesRegex(AUDIT.FleetAuditError, "not valid UTF-8"):
+            AUDIT.analyze_fleet_audit("\ud800" + marker)
+
+    def test_alternate_unicode_line_breaks_and_embedded_cr_are_not_accepted(self):
+        for separator in ("\u0085", "\u2028", "\u2029", "\x0b", "\x0c",
+                          "\x1c", "\x1d", "\x1e", "\r", "\x00"):
+            with self.subTest(separator=repr(separator)):
+                self.reject([begin() + separator], "invalid physical-line separator")
+                self.reject([begin() + separator + " extra"], "invalid physical-line separator")
+
+    def test_actual_physical_lines_and_bounded_streaming(self):
+        content = "unrelated\u2028prelude\n" + begin() + "\u2028malformed"
+        with self.assertRaisesRegex(AUDIT.FleetAuditError,
+                                    "line 2: invalid physical-line separator"):
+            AUDIT.analyze_fleet_audit(content)
+        with patch.object(AUDIT, "MAX_LOG_LINES", 2):
+            with self.assertRaisesRegex(AUDIT.FleetAuditError,
+                                        "audit log exceeds physical line bound"):
+                self.analyze(["no marker", "no marker", begin()])
+        report = AUDIT.analyze_fleet_audit("\r\n".join((begin(), roster(), go())))
+        self.assertEqual(report["event_count"], 3)
 
     def test_cli_hashes_exact_bytes_without_writing_game_files(self):
         with tempfile.TemporaryDirectory() as temp:

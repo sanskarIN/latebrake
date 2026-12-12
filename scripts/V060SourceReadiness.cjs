@@ -68,12 +68,42 @@ function validateChecks(checkRuns,candidateSha){
     'Exact-SHA check runs are required.');
   for(const name of REQUIRED_CHECKS){
     const matches=checkRuns.filter(run=>run?.name===name&&
-      run?.head_sha===candidateSha&&run?.status==='completed'&&
-      run?.conclusion==='success'&&run?.app?.slug==='github-actions');
-    requireState(matches.length>0,
+      run?.head_sha===candidateSha&&run?.app?.slug==='github-actions');
+    // A conflicting pending or failed current check must not be masked by
+    // another successful check with the same name on this SHA.
+    requireState(matches.length>0&&matches.every(run=>
+      run.status==='completed'&&run.conclusion==='success'),
       'Missing successful exact-SHA required check: '+name);
   }
   return true;
+}
+async function readCurrentChecks(github,owner,repo,sha){
+  const runs=[];
+  const ids=new Set();
+  let expected;
+  // Request only the latest runs and consume all pages. An inconsistent
+  // or unexpectedly large response cannot qualify the release.
+  for(let page=1;page<=20;page++){
+    const data=(await github.rest.checks.listForRef({
+      owner,repo,ref:sha,filter:'latest',per_page:100,page,
+    })).data;
+    requireState(Number.isSafeInteger(data?.total_count)&&
+      data.total_count>=0&&data.total_count<=2000&&
+      Array.isArray(data.check_runs)&&data.check_runs.length<=100,
+      'Invalid or oversized check-run listing.');
+    if(expected===undefined)expected=data.total_count;
+    requireState(expected===data.total_count,'Check-run listing changed during audit.');
+    for(const run of data.check_runs){
+      requireState(Number.isSafeInteger(run?.id)&&run.id>0&&!ids.has(run.id),
+        'Invalid or repeated check-run identity.');
+      ids.add(run.id);
+      runs.push(run);
+    }
+    requireState(runs.length<=expected,'Check-run listing exceeds reported count.');
+    if(runs.length===expected)return runs;
+    requireState(data.check_runs.length===100,'Incomplete check-run listing.');
+  }
+  throw new Error('Check-run pagination limit exceeded.');
 }
 async function absent(read,label){
   try{
@@ -89,19 +119,21 @@ async function inspectReadiness({github,context,candidateSha,notes,metrics}){
     context?.repo?.repo==='latebrake'&&context?.actor==='sanskarIN'&&
     context?.eventName==='workflow_dispatch'&&context?.ref==='refs/heads/main',
     'v0.6.0 audit must be owner-dispatched from protected main.');
-  requireState(SHA40.test(candidateSha),
+  requireState(typeof candidateSha==='string'&&candidateSha.length===40&&
+    SHA40.test(candidateSha),
     'Candidate must be one exact lowercase 40-character SHA.');
   validateNotes(notes);
   const production=validateMetrics(metrics);
   const {owner,repo}=context.repo;
-  const main=(await github.rest.repos.getBranch({
-    owner,repo,branch:'main'
-  })).data;
-  requireState(main?.protected===true&&main?.commit?.sha===candidateSha,
-    'Candidate must equal the current protected-main head.');
-  const checks=(await github.rest.checks.listForRef({
-    owner,repo,ref:candidateSha,per_page:100
-  })).data?.check_runs||[];
+  async function requireCurrentMain(){
+    const main=(await github.rest.repos.getBranch({
+      owner,repo,branch:'main'
+    })).data;
+    requireState(main?.protected===true&&main?.commit?.sha===candidateSha,
+      'Candidate must equal the current protected-main head.');
+  }
+  await requireCurrentMain();
+  const checks=await readCurrentChecks(github,owner,repo,candidateSha);
   validateChecks(checks,candidateSha);
   await absent(()=>github.rest.git.getRef({
     owner,repo,ref:'tags/'+TAG
@@ -109,6 +141,9 @@ async function inspectReadiness({github,context,candidateSha,notes,metrics}){
   await absent(()=>github.rest.repos.getReleaseByTag({
     owner,repo,tag:TAG
   }),'v0.6.0 release');
+  // Detect main movement during the read-only audit. A later publication
+  // must still independently verify the pin and absence of the tag.
+  await requireCurrentMain();
   return {
     ready:true,
     tag:TAG,
