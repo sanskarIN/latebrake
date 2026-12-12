@@ -70,12 +70,8 @@ public:
     bool ConfirmOrStage(GaragePurchaseKind kind, GarageSnapshot snapshot,
                         int subject, int price, double nowSeconds) noexcept
     {
-        if (kind == GaragePurchaseKind::None ||
-            !std::isfinite(nowSeconds) || nowSeconds < 0.0 ||
-            subject < 0 || price <= 0 ||
-            snapshot.Credits < price || snapshot.Credits < 0 ||
-            snapshot.EngineLevel < 0 || snapshot.EngineLevel > 3 ||
-            snapshot.GripLevel < 0 || snapshot.GripLevel > 3)
+        if (!ValidOffer(kind, snapshot, subject, price) ||
+            !std::isfinite(nowSeconds) || nowSeconds < 0.0)
         {
             Reset();
             return false;
@@ -101,6 +97,40 @@ public:
     }
 
 private:
+    // Never treat an arbitrary double-pressed tuple as payment approval.
+    // Recompute the permitted operation from the unmodified garage snapshot
+    // instead of trusting a caller-provided kind/subject/price combination.
+    static bool ValidOffer(GaragePurchaseKind kind, GarageSnapshot state,
+                           int subject, int price) noexcept
+    {
+        if (state.Credits < 0 || state.OwnedVehicleMask <= 0 ||
+            (state.OwnedVehicleMask & ~KnownVehicleMask) != 0 ||
+            (state.OwnedVehicleMask & 1) == 0 ||
+            !GarageState::IsVehicle(state.SelectedVehicle) ||
+            (state.OwnedVehicleMask & (1 << state.SelectedVehicle)) == 0 ||
+            state.EngineLevel < 0 || state.EngineLevel > 3 ||
+            state.GripLevel < 0 || state.GripLevel > 3 ||
+            price <= 0 || state.Credits < price)
+        {
+            return false;
+        }
+        switch (kind)
+        {
+        case GaragePurchaseKind::UnlockVehicle:
+            return subject > 0 && GarageState::IsVehicle(subject) &&
+                (state.OwnedVehicleMask & (1 << subject)) == 0 &&
+                price == GarageState::Definition(subject).UnlockCost;
+        case GaragePurchaseKind::UpgradeEngine:
+            return subject == state.EngineLevel &&
+                price == GarageState::UpgradeCost(UpgradeKind::Engine, subject);
+        case GaragePurchaseKind::UpgradeGrip:
+            return subject == state.GripLevel &&
+                price == GarageState::UpgradeCost(UpgradeKind::Grip, subject);
+        default:
+            return false;
+        }
+    }
+
     static bool SameSnapshot(GarageSnapshot a, GarageSnapshot b) noexcept
     {
         return a.Credits == b.Credits &&

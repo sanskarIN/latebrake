@@ -183,6 +183,110 @@ int main()
         }
     }
 
+    // Previously a repeated fabricated request could authorize a payment.
+    // The preview gate now independently requires a valid canonical snapshot,
+    // a locked vehicle or an upgrade at the exact current level, and its
+    // price as defined by GarageState (not a caller's offered price).
+    const auto invalidOffer = [&](GaragePurchaseKind kind,
+                                  GarageSnapshot snapshot, int subject,
+                                  int cost, const char* reason)
+    {
+        gate.Reset();
+        Require(!gate.ConfirmOrStage(GaragePurchaseKind::UnlockVehicle,
+            fresh, 2, 1200, 250.0), "valid purchase stages before malformed input");
+        Require(!gate.ConfirmOrStage(kind, snapshot, subject, cost, 251.0),
+            reason);
+        Require(!gate.HasPending(), "malformed request cancels former approval");
+        Require(!gate.ConfirmOrStage(GaragePurchaseKind::UnlockVehicle,
+            fresh, 2, 1200, 251.2),
+            "old paid intent cannot be confirmed after malformed request");
+    };
+    invalidOffer(GaragePurchaseKind::UnlockVehicle, fresh, 1, 600,
+        "owned vehicle cannot be bought again");
+    invalidOffer(GaragePurchaseKind::UnlockVehicle, fresh, VehicleCount, 1200,
+        "vehicle ID outside catalog rejected");
+    invalidOffer(GaragePurchaseKind::UnlockVehicle, fresh, 2, 1,
+        "caller cannot substitute a discount");
+    invalidOffer(GaragePurchaseKind::UnlockVehicle, fresh, 2, 1201,
+        "caller cannot substitute a surcharge");
+    invalidOffer(GaragePurchaseKind::UnlockVehicle, fresh, 0, 100,
+        "free starting vehicle cannot be sold");
+    invalidOffer(GaragePurchaseKind::UpgradeEngine, fresh, 1, 200,
+        "engine target must equal actual level");
+    invalidOffer(GaragePurchaseKind::UpgradeEngine, fresh, 0, 199,
+        "engine price must be canonical");
+    invalidOffer(GaragePurchaseKind::UpgradeGrip, fresh, 1, 150,
+        "grip target must equal actual level");
+    invalidOffer(GaragePurchaseKind::UpgradeGrip, fresh, 0, 151,
+        "grip price must be canonical");
+    invalidOffer(static_cast<GaragePurchaseKind>(99), fresh, 0, 200,
+        "undefined purchase enum fails closed");
+    auto corrupt = fresh;
+    corrupt.OwnedVehicleMask = -1;
+    invalidOffer(GaragePurchaseKind::UnlockVehicle, corrupt, 2, 1200,
+        "negative ownership mask rejected");
+    corrupt = fresh;
+    corrupt.OwnedVehicleMask = 0;
+    invalidOffer(GaragePurchaseKind::UnlockVehicle, corrupt, 2, 1200,
+        "missing default ownership rejected");
+    corrupt = fresh;
+    corrupt.OwnedVehicleMask = 1 << 1;
+    invalidOffer(GaragePurchaseKind::UnlockVehicle, corrupt, 2, 1200,
+        "missing mandatory starter identity rejected");
+    corrupt = fresh;
+    corrupt.OwnedVehicleMask |= 1 << VehicleCount;
+    invalidOffer(GaragePurchaseKind::UnlockVehicle, corrupt, 2, 1200,
+        "out-of-catalog ownership bit rejected");
+    corrupt = fresh;
+    corrupt.SelectedVehicle = 5;
+    invalidOffer(GaragePurchaseKind::UnlockVehicle, corrupt, 2, 1200,
+        "selection must refer to an owned vehicle");
+    corrupt = fresh;
+    corrupt.SelectedVehicle = VehicleCount;
+    invalidOffer(GaragePurchaseKind::UnlockVehicle, corrupt, 2, 1200,
+        "selection must exist");
+    corrupt = fresh;
+    corrupt.EngineLevel = 4;
+    invalidOffer(GaragePurchaseKind::UnlockVehicle, corrupt, 2, 1200,
+        "invalid engine level rejected");
+    corrupt = fresh;
+    corrupt.GripLevel = -1;
+    invalidOffer(GaragePurchaseKind::UnlockVehicle, corrupt, 2, 1200,
+        "invalid grip level rejected");
+    corrupt = fresh;
+    corrupt.Credits = -1;
+    invalidOffer(GaragePurchaseKind::UnlockVehicle, corrupt, 2, 1200,
+        "negative credits rejected");
+    corrupt = fresh;
+    corrupt.EngineLevel = 3;
+    invalidOffer(GaragePurchaseKind::UpgradeEngine, corrupt, 3, 200,
+        "fully upgraded engine cannot be offered");
+    corrupt = fresh;
+    corrupt.GripLevel = 3;
+    invalidOffer(GaragePurchaseKind::UpgradeGrip, corrupt, 3, 150,
+        "fully upgraded grip cannot be offered");
+    for (int level = 0; level < 3; ++level)
+    {
+        auto tuned = fresh;
+        tuned.EngineLevel = level;
+        const int enginePrice = GarageState::UpgradeCost(UpgradeKind::Engine, level);
+        Require(!gate.ConfirmOrStage(GaragePurchaseKind::UpgradeEngine,
+            tuned, level, enginePrice, 275.0 + level),
+            "correct engine level stages a new offer");
+        Require(gate.ConfirmOrStage(GaragePurchaseKind::UpgradeEngine,
+            tuned, level, enginePrice, 275.1 + level),
+            "correct canonical engine upgrade confirms");
+        tuned = fresh;
+        tuned.GripLevel = level;
+        const int gripPrice = GarageState::UpgradeCost(UpgradeKind::Grip, level);
+        Require(!gate.ConfirmOrStage(GaragePurchaseKind::UpgradeGrip,
+            tuned, level, gripPrice, 285.0 + level),
+            "correct grip level stages a new offer");
+        Require(gate.ConfirmOrStage(GaragePurchaseKind::UpgradeGrip,
+            tuned, level, gripPrice, 285.1 + level),
+            "correct canonical grip upgrade confirms");
+    }
+
     // Deterministic small-step state changes: no empty, old or altered
     // approval can authorize spending, even after thousands of inputs.
     for (int i = 0; i < 10000; ++i)
@@ -192,9 +296,13 @@ int main()
         Require(!gate.ConfirmOrStage(GaragePurchaseKind::UpgradeEngine,
             fresh, 0, 200, t), "new state never immediate debit");
         Require(!gate.ConfirmOrStage(GaragePurchaseKind::UpgradeEngine,
-            fresh, 1, 200, t + 0.1), "wrong target cannot confirm");
+            fresh, 1, 200, t + 0.1) && !gate.HasPending(),
+            "malformed target cancels prior consent");
+        Require(!gate.ConfirmOrStage(GaragePurchaseKind::UpgradeEngine,
+            fresh, 0, 200, t + 0.2),
+            "valid request after malformed input only stages");
         Require(gate.ConfirmOrStage(GaragePurchaseKind::UpgradeEngine,
-            fresh, 1, 200, t + 0.2), "correct reoffer confirms");
+            fresh, 0, 200, t + 0.3), "correct reoffer confirms");
     }
     std::cout << "Garage purchase confirmation passed.\n";
     return EXIT_SUCCESS;
