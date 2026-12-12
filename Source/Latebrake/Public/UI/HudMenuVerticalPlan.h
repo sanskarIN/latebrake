@@ -35,7 +35,8 @@ inline HudMenuVerticalPlan CalculateHudMenuVerticalPlan(
         ? CalculateTouchControlLayout(width, height) : TouchControlLayout{};
     if (touchUI && !touch.Valid) return {};
     const double bottom = touchUI ? touch.Steering.Y : height;
-    if (!std::isfinite(step) || step <= 0.0 || !std::isfinite(bottom))
+    // Subpixel rows cannot provide reliably distinct readable baselines.
+    if (!std::isfinite(step) || step < 1.0 || !std::isfinite(bottom))
     {
         return {};
     }
