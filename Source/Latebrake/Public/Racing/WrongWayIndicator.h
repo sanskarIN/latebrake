@@ -103,6 +103,7 @@ public:
     void Reset() noexcept
     {
         OppositeSeconds = 0.0;
+        OppositeTimeError = 0.0;
     }
 
     bool Update(CircuitPoint position, CircuitPoint velocityCmPerSecond,
@@ -118,7 +119,15 @@ public:
             Reset();
             return false;
         }
-        OppositeSeconds = std::min(2.0, OppositeSeconds + deltaSeconds);
+        if (OppositeSeconds < 2.0)
+        {
+            // Carry the addition error into the next sample, so the
+            // rounded 0.8-second boundary does not depend on frame count.
+            const double correctedStep = deltaSeconds - OppositeTimeError;
+            const double elapsed = OppositeSeconds + correctedStep;
+            OppositeTimeError = (elapsed - OppositeSeconds) - correctedStep;
+            OppositeSeconds = std::min(2.0, elapsed);
+        }
         return OppositeSeconds >= 0.8;
     }
 
@@ -126,5 +135,6 @@ public:
 
 private:
     double OppositeSeconds = 0.0;
+    double OppositeTimeError = 0.0;
 };
 } // namespace latebrake

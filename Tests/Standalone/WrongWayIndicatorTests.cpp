@@ -99,6 +99,31 @@ int main()
                 indicator.GetOppositeSeconds() == 0.0,
                 "invalid or hitch-length frame cannot create a warning");
     }
+    // These exact multiples of their binary64 step all round to the
+    // same elapsed threshold. Repeated addition must not delay the hint.
+    for (const int steps : {8, 16, 32, 64, 80})
+    {
+        indicator.Reset();
+        const double step = 0.8 / steps;
+        for (int i = 1; i <= steps; ++i)
+        {
+            Require(indicator.Update(centers[0], {-950.0, 0.0}, step, true)
+                        == (i == steps),
+                    "wrong-way threshold is consistent across frame subdivisions");
+        }
+    }
+    // A genuinely below-threshold observation still must not alert.
+    indicator.Reset();
+    for (int i = 0; i < 3; ++i)
+    {
+        Require(!indicator.Update(centers[0], {-950.0, 0.0}, 0.25, true),
+                "three quarter-second samples do not cross threshold");
+    }
+    const double below = std::nextafter(0.8, 0.0) - 0.75;
+    Require(!indicator.Update(centers[0], {-950.0, 0.0}, below, true) &&
+            indicator.GetOppositeSeconds() == std::nextafter(0.8, 0.0),
+            "pre-threshold representable time must not warn early");
+
     const double bad[] = {
         std::numeric_limits<double>::quiet_NaN(),
         std::numeric_limits<double>::infinity(),
