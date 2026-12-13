@@ -1,9 +1,13 @@
 # Release history
 
 !!! warning "Published tags are source archives, not playable packages"
-    The latest published GitHub tag is **v0.5.100-test.2**. It is a source-only snapshot with zero attached assets; strict release metadata qualification has not passed.
+    The latest published prerelease is **v0.6.1**. GitHub's source archives are not installers, and this prerelease has no uploaded assets.
 
-**Current source release:** [v0.5.100-test.2](https://github.com/sanskarIN/latebrake/releases/tag/v0.5.100-test.2) at `79a32648f11888725b1e7e827e222dbc9005aa68`. [Source notes](releases/v0.5.100-test.2.md). The direct tag and zero-asset publication exist, but the release records a branch-name target and non-identical note bytes; the existing strict metadata gate must continue to fail until corrected. No playable game, installer or native build is verified.
+**Current source prerelease:** [v0.6.1](https://github.com/sanskarIN/latebrake/releases/tag/v0.6.1) at `199d1db606ded4c7e6d461357a3b504f10d0ec27`. [Source notes](releases/v0.6.1.md). No Win64 executable, Windows installer, Android package, or cooked Unreal build is provided. The snapshot does not establish native Unreal compilation, packaged gameplay, or hardware verification.
+
+## Earlier source snapshot: v0.5.100-test.2
+
+**Earlier source snapshot:** [v0.5.100-test.2](https://github.com/sanskarIN/latebrake/releases/tag/v0.5.100-test.2) at `79a32648f11888725b1e7e827e222dbc9005aa68`. [Source notes](releases/v0.5.100-test.2.md). The direct tag and zero-asset publication exist, but the release records a branch-name target and non-identical note bytes; the existing strict metadata gate must continue to fail until corrected. No playable game, installer or native build is verified.
 
 ## Previous mainline source release
 
@@ -41,6 +45,7 @@ Read [all releases on GitHub](https://github.com/sanskarIN/latebrake/releases). 
 
 | Version | Source notes |
 | --- | --- |
+| v0.6.1 | [Release notes](releases/v0.6.1.md) |
 | v0.5.100-test.2 | [Release notes](releases/v0.5.100-test.2.md) |
 | v0.5.99 | [Release notes](releases/v0.5.99.md) |
 | v0.5.98 | [Release notes](releases/v0.5.98.md) |
