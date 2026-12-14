@@ -167,6 +167,48 @@ static void TestSurfaceAndTires()
             Finite(force.LongitudinalForceN) &&
             Finite(force.LateralForceN),
             "tire force depends on grounded wheel physics");
+    // At zero body speed a driven tread can still move across the road.
+    TireForceInput spinning = tire;
+    spinning.WheelLongitudinalSpeedCmS = 0.0;
+    spinning.WheelLateralSpeedCmS = 0.0;
+    const auto spinForce = CalculateTireForce(spinning, {}, {});
+    const double treadSpeed = spinning.Wheel.AngularVelocityRadS *
+        spinning.Wheel.RadiusCm / CentimetersPerMeter;
+    Require(spinForce.Valid && spinForce.LongitudinalForceN > 0.0,
+            "stationary vehicle can have a slipping driven wheel");
+    Require(std::abs(spinForce.LongitudinalSlipPowerWatts -
+                     spinForce.LongitudinalForceN * treadSpeed) < 1.e-9,
+            "spin heats the tire at measured tread/road slip speed");
+    Require(std::abs(spinForce.GeneratedHeatJ -
+                     spinForce.LongitudinalSlipPowerWatts *
+                     spinning.DeltaSeconds) < 1.e-9,
+            "generated heat integrates power over the step");
+
+    spinning.Wheel.AngularVelocityRadS = 0.0;
+    spinning.WheelLateralSpeedCmS = 180.0;
+    const auto scrubForce = CalculateTireForce(spinning, {}, {});
+    Require(scrubForce.Valid && scrubForce.LateralForceN < 0.0 &&
+            std::abs(scrubForce.LateralSlipPowerWatts +
+                     scrubForce.LateralForceN * 1.8) < 1.e-9,
+            "lateral scrub heats even with zero forward speed");
+
+    spinning.Wheel.AngularVelocityRadS = -tire.Wheel.AngularVelocityRadS;
+    spinning.WheelLateralSpeedCmS = 0.0;
+    const auto reverseForce = CalculateTireForce(spinning, {}, {});
+    Require(reverseForce.Valid && reverseForce.LongitudinalForceN < 0.0 &&
+            std::abs(reverseForce.LongitudinalSlipPowerWatts -
+                     spinForce.LongitudinalSlipPowerWatts) < 1.e-9,
+            "reversing wheel spin preserves dissipation magnitude");
+
+    TireDynamicState lag;
+    lag.FilteredSlipRatio = -0.5;
+    spinning.Wheel.AngularVelocityRadS = tire.Wheel.AngularVelocityRadS;
+    spinning.DeltaSeconds = 1.e-6;
+    const auto lagForce = CalculateTireForce(spinning, lag, {});
+    Require(lagForce.Valid && lagForce.LongitudinalForceN < 0.0 &&
+            lagForce.LongitudinalSlipPowerWatts == 0.0,
+            "force opposed to the measured slip direction is not heat");
+
     tire.Wheel.ContactVerified = false;
     Require(!solver.Step(tire).Valid,
             "unverified wheel contact cannot invent tire force");

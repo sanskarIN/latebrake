@@ -278,16 +278,17 @@ inline TireForceOutput CalculateTireForce(
         input.Wheel.NormalLoadN;
     out.ForceDemandN =
         std::hypot(desiredLong, desiredLat);
-    out.LongitudinalSlipPowerWatts =
-        std::abs(out.LongitudinalForceN *
-                 slipRatio *
-                 input.WheelLongitudinalSpeedCmS /
+    // Relative contact-patch velocity is (body forward minus tread speed,
+    // body lateral). Only opposing work contributes to dissipated heat.
+    // The relaxed force can briefly aid slip after reversal; this is not heat.
+    const double treadRelativeSpeedCmS = std::fma(
+        input.Wheel.AngularVelocityRadS, input.Wheel.RadiusCm,
+        -input.WheelLongitudinalSpeedCmS);
+    out.LongitudinalSlipPowerWatts = std::max(
+        0.0, out.LongitudinalForceN * treadRelativeSpeedCmS /
                  CentimetersPerMeter);
-    out.LateralSlipPowerWatts =
-        std::abs(out.LateralForceN *
-                 std::tan(std::clamp(
-                     slipAngle, -1.0, 1.0)) *
-                 input.WheelLongitudinalSpeedCmS /
+    out.LateralSlipPowerWatts = std::max(
+        0.0, -out.LateralForceN * input.WheelLateralSpeedCmS /
                  CentimetersPerMeter);
     out.WheelTorqueReactionNm =
         out.LongitudinalForceN *
