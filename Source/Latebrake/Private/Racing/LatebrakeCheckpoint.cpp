@@ -147,12 +147,17 @@ void ALatebrakeCheckpoint::Tick(float DeltaSeconds)
     }
     const uint64 SessionRevision = Mode->GetCheckpointSessionRevision();
 #if !UE_BUILD_SHIPPING
-    if (MotionTrace.IsNewSession(SessionRevision))
+    if (MotionTrace.IsNewSession(SessionRevision) &&
+        (!bHasDiagnosticSession || LastDiagnosticSessionRevision != SessionRevision))
     {
         // Diagnostic evidence must not span unrelated pause/resume windows.
+        // Track the diagnostic epoch separately: a timing dropout resets
+        // motion, not the already recorded dropout counters in this window.
         bHadLoggedDecision = false;
         DiagnosticWindow.Reset();
     }
+    LastDiagnosticSessionRevision = SessionRevision;
+    bHasDiagnosticSession = true;
 #endif
     const FVector Current = Car->GetActorLocation();
     const FVector Velocity = Car->GetVelocity();
@@ -194,14 +199,14 @@ void ALatebrakeCheckpoint::Tick(float DeltaSeconds)
         // Level 2 records bounded aggregated categories only. There are no
         // frame-by-frame logs, coordinate traces or remote telemetry.
         // Portable bounded-window logic is covered by CTest. An invalid
-        // frame delta or a single huge hitch cannot advance a full window.
-        if (DiagnosticWindow.Record(Result, static_cast<double>(DeltaSeconds)))
+        // frame delta or a hitch contributes no observation time.
+        if (DiagnosticWindow.RecordQualified(Result, static_cast<double>(DeltaSeconds)))
         {
             UE_LOG(LogTemp, Display,
                 TEXT("Latebrake checkpoint=%d qa-samples=%u crossed=%u "
                      "teleport-rebase=%u invalid-position=%u wrong-way=%u "
                      "frame-travel=%u lane-miss=%u height-miss=%u no-plane=%u "
-                     "invalid-velocity=%u"),
+                     "invalid-velocity=%u invalid-frame-time=%u"),
                 CheckpointIndex, DiagnosticWindow.Counts().TotalSamples(),
                 DiagnosticWindow.Counts().CountTrace(
                     latebrake::CheckpointTraceDecision::Crossed),
@@ -220,7 +225,9 @@ void ALatebrakeCheckpoint::Tick(float DeltaSeconds)
                 DiagnosticWindow.Counts().CountGateRejection(
                     latebrake::CircuitGateDecision::NoForwardPlaneCrossing),
                 DiagnosticWindow.Counts().CountGateRejection(
-                    latebrake::CircuitGateDecision::InvalidVelocity));
+                    latebrake::CircuitGateDecision::InvalidVelocity),
+                DiagnosticWindow.Counts().CountTrace(
+                    latebrake::CheckpointTraceDecision::InvalidFrameTime));
             DiagnosticWindow.Reset();
         }
         bHadLoggedDecision = false;

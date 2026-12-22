@@ -90,7 +90,7 @@ class VehicleDynamicsBindingTests(unittest.TestCase):
             "\n} // nonexistent after method",
         )
         self.assertLess(gate_body.index("Car->IsRacePhysicsReady()"),
-                        gate_body.index("MotionTrace.SampleDetailed("))
+                        gate_body.index("MotionTrace.SampleTimedDetailed("))
 
     def test_hud_speed_rejects_nonfinite_chaos_reading(self):
         speed = section(self.pawn,

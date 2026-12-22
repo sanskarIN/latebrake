@@ -90,6 +90,27 @@ int main()
                 CheckpointTraceDecision::TeleportRebase) == 60U,
             "bounded final quarter-second completes sub-second interval");
 
+    window.Reset();
+    const CheckpointTraceResult invalidTime{
+        CheckpointTraceDecision::InvalidFrameTime,
+        CircuitGateDecision::NoForwardPlaneCrossing};
+    for (int i = 0; i < 20; ++i)
+    {
+        Require(!window.RecordQualified(invalidTime, 6.0),
+                "long stalls cannot mature runtime diagnostic window");
+    }
+    Require(window.ElapsedSeconds() == 0.0 &&
+            window.Counts().CountTrace(CheckpointTraceDecision::InvalidFrameTime) == 20U,
+            "invalid timing remains measured without accruing observation time");
+    for (int i = 0; i < 160; ++i)
+    {
+        Require(window.RecordQualified(pass, 0.0625) == (i == 159),
+                "qualified clock advances at the exact binary interval");
+    }
+    Require(window.Counts().TotalSamples() == 180U &&
+            window.Counts().CountTrace(CheckpointTraceDecision::Crossed) == 160U,
+            "runtime window separates admitted and rejected events");
+
     std::cout << "Fixed-memory QA window clock and reset passed.\n";
     return EXIT_SUCCESS;
 }
