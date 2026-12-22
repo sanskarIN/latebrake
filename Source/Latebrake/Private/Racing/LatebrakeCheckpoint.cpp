@@ -134,7 +134,7 @@ void ALatebrakeCheckpoint::Tick(float DeltaSeconds)
     ALatebrakeRaceGameMode* Mode =
         GetWorld() ? GetWorld()->GetAuthGameMode<ALatebrakeRaceGameMode>() : nullptr;
     if (!IsValid(Mode) || !Mode->IsCircuitReadyForGameplay() ||
-        !Mode->IsRaceStartGreen() ||
+        !Mode->IsRaceStartGreen() || Mode->GetRace().IsFinished() ||
         UGameplayStatics::IsGamePaused(this) || Mode->IsMenuOpen() ||
         (Mode->IsFocusLossGuardActive() || Mode->IsManualRacePauseActive()))
     {
@@ -156,8 +156,9 @@ void ALatebrakeCheckpoint::Tick(float DeltaSeconds)
 #endif
     const FVector Current = Car->GetActorLocation();
     const FVector Velocity = Car->GetVelocity();
-    const latebrake::CheckpointTraceResult Result = MotionTrace.SampleDetailed(
+    const latebrake::CheckpointTraceResult Result = MotionTrace.SampleTimedDetailed(
         CheckpointIndex, Car->GetTeleportRevision(), SessionRevision,
+        static_cast<double>(DeltaSeconds),
         {{Current.X, Current.Y}, Current.Z}, Velocity.X, Velocity.Y);
 
 #if !UE_BUILD_SHIPPING
