@@ -100,7 +100,7 @@ int main()
                 "no repeated move on the same gate");
     }
 
-    for (const auto blocked : {
+    for (const auto& blocked : {
         Sample(0, -2000.0, 0.0, 0.0, -250.0), // no faster car
         Sample(0, -2000.0, 0.0, 360.0),       // already passing in another lane
         Sample(0, -1500.0, 0.0, 0.0, 1100.0), // predicted conflict in swept approach
