@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "AI/RivalRouteProgress.h"
+#include "AI/RivalHandlingBridge.h"
 #include "AI/RivalRejoinPace.h"
 #include "AI/RivalGateReapproach.h"
 #include "AI/RivalBendLineStrategy.h"
@@ -14,6 +15,9 @@
 #include "AI/RivalVerifiedTurnHandoff.h"
 #include "AI/RivalFinishClearance.h"
 #include "AI/RivalRoadEdgeReentry.h"
+#include "AI/RivalRearCourtesy.h"
+#include "AI/RivalObstructionHistory.h"
+#include "AI/RivalJunctionConflictPace.h"
 #include "Racing/CheckpointMotionTrace.h"
 #include "AI/RivalFollowingBrakeHold.h"
 #include "AI/RivalGripPace.h"
@@ -53,12 +57,15 @@ public:
 
 private:
     void ResetOpponentTrafficMemory();
+    void ApplyDriverHandlingTransition(latebrake::RivalHandlingTransition Transition);
     void ApplyFinishClearance(float DeltaSeconds, bool bRaceStillOpen);
     // Read the GameMode's authoritative pause/menu/restart epoch even
     // when paused Unreal actor ticks never executed the not-ready guard.
     uint64 LastQualifiedSessionRevision = 0;
     bool bHasQualifiedSessionRevision = false;
     latebrake::RivalRouteProgress Route{4, 3};
+    latebrake::RivalHandlingBridge HandlingBridge;
+    uint64 HandlingObservationSequence = 0;
     latebrake::RivalRejoinPace RejoinPace;
     latebrake::RivalGateReapproach GateReapproach;
     latebrake::RivalBendLineStrategy BendLineStrategy;
@@ -71,6 +78,9 @@ private:
     latebrake::RivalVerifiedTurnHandoff VerifiedTurnHandoff;
     latebrake::RivalFinishClearance FinishClearance;
     latebrake::RivalRoadEdgeReentry RoadEdgeReentry;
+    latebrake::RivalRearCourtesy RearCourtesy;
+    latebrake::RivalObstructionHistory ObstructionHistory;
+    latebrake::RivalJunctionConflictPace JunctionConflictPace;
     uint64 OpponentEpochSequence = 0;
     uint64 HeadwayObservationSequence = 0;
     latebrake::CheckpointMotionTrace RivalGateTrace;

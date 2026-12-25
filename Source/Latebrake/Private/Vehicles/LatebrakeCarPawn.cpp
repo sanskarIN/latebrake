@@ -380,10 +380,19 @@ void ALatebrakeCarPawn::HandleChassisHit(
     }
     const double Speed = FMath::Max(
         LiveSpeed, LastQualifiedPlanarSpeedCmPerSecond);
-    CollisionDamage.ObserveImpact({
+    const latebrake::ArcadeImpactSample DamageSample{
         static_cast<double>(NormalImpulse.Size()),
         static_cast<double>(Chassis->GetMass()), Speed,
-        static_cast<double>(Hit.ImpactNormal.Z), true});
+        static_cast<double>(Hit.ImpactNormal.Z), true};
+    CollisionDamage.ObserveImpact(DamageSample);
+    if (HandlingMode == ELatebrakeHandlingMode::SimulationInspired &&
+        IsLocallyControlled() && Cast<APlayerController>(GetController()) != nullptr &&
+        Mode->HasLocalPlayerDriver() && Hit.bBlockingHit && IsValid(OtherComp))
+    {
+        // Same qualified Chaos event, even if old persistent damage has
+        // reached its cap; no hold for overlap, fake contacts or AI.
+        ImpactRecovery.ObserveImpact(DamageSample);
+    }
 }
 
 void ALatebrakeCarPawn::SetAutonomousControls(float InThrottle, float InSteering, bool bInBrake)
@@ -600,6 +609,7 @@ void ALatebrakeCarPawn::ClearDriverInputs()
     Transmission.Suspend();
     LastGroundContact = {};
     CollisionDamage.Suspend();
+    ImpactRecovery.Suspend();
     LastQualifiedPlanarSpeedCmPerSecond = 0.0;
     SurfaceTraction.Suspend();
     NitroBoost.Suspend();
@@ -819,6 +829,7 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
         BrakeHeat.Suspend();
         EngineHeat.Suspend();
         CollisionDamage.Suspend();
+        ImpactRecovery.Suspend();
         LastQualifiedPlanarSpeedCmPerSecond = 0.0;
         SurfaceTraction.Suspend();
         NitroBoost.Suspend();
@@ -1331,6 +1342,17 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
             static_cast<double>(LateralSpeed),
             static_cast<double>(AngularVelocity.Z),
             bArcade, bHumanDriver, BrakeProfile.HandbrakeActive));
+    latebrake::SimulationImpactRecoveryOutput ImpactDrive{};
+    if (bUseSimulationSurface)
+    {
+        ImpactDrive = ImpactRecovery.Advance({
+            GroundSample, GetTeleportRevision(), LongitudinalSpeed, LateralSpeed,
+            AngularVelocity.Z, TouchDrive.ThrottleActive() ? 1.0 : Throttle});
+    }
+    else
+    {
+        ImpactRecovery.Suspend();
+    }
     // Observational only: classify the reduction ACTUALLY applied to the
     // shared base/nitro/draft throttle, never the driver's requested axis.
     // This meter cannot alter physics, race progress or stored rewards.
@@ -1466,7 +1488,8 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
     {
         DriveDelivery = SimulationDrive.Advance({
             GroundSample, TransmissionFrame, static_cast<double>(LongitudinalSpeed),
-            DirectionPlan.AllowsPropulsion() ? static_cast<double>(EffectiveThrottle) : 0.0,
+            DirectionPlan.AllowsPropulsion() && ImpactDrive.AllowsPropulsion
+                ? static_cast<double>(EffectiveThrottle) : 0.0,
             bEffectiveBraking});
         if (!DriveDelivery.Valid)
         {
@@ -1522,7 +1545,8 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
     if (GroundContact.HasDriveContact &&
         !bEffectiveBraking &&
         (bUseSimulationDrive
-            ? DirectionPlan.AllowsPropulsion() && SpeedLimitPlan.Valid &&
+            ? DirectionPlan.AllowsPropulsion() && ImpactDrive.AllowsPropulsion &&
+                SpeedLimitPlan.Valid &&
                 SpeedLimitPlan.ExcessCmPerSecond == 0.0 :
          (FMath::Abs(EffectiveThrottle) < 0.01f ||
           FMath::Sign(LongitudinalSpeed) == FMath::Sign(EffectiveThrottle) ||
@@ -2727,6 +2751,7 @@ void ALatebrakeCarPawn::SelectArcade()
         LateralGripResponse.Suspend();
         SimulationBrakes.Suspend();
         SimulationDrive.Suspend();
+        ImpactRecovery.Suspend();
         DirectionChange.Suspend();
         SpeedAuthority.Suspend();
         SimulationSurface.Suspend();
@@ -2746,6 +2771,7 @@ void ALatebrakeCarPawn::SelectSimulation()
         LateralGripResponse.Suspend();
         SimulationBrakes.Suspend();
         SimulationDrive.Suspend();
+        ImpactRecovery.Suspend();
         DirectionChange.Suspend();
         SpeedAuthority.Suspend();
         SimulationSurface.Suspend();
