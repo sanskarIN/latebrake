@@ -584,13 +584,17 @@ void ALatebrakeCarPawn::ClearDriverInputs()
 {
     BrakeGradeController.Suspend();
     SteeringGripController.Suspend();
+    YawSaturation.Suspend();
     TireThermal.Suspend();
     SimulationSurface.Suspend();
     SimulationDrive.Suspend();
+    PowerReapplication.Suspend();
+    LaunchAdmission.Suspend();
     DirectionChange.Suspend();
     SpeedAuthority.Suspend();
     SimulationBrakes.Suspend();
     LongitudinalTransfer.Suspend();
+    SimulationAxleLoad.Suspend();
     Throttle = 0.f;
     Steering = 0.f;
     SmoothedThrottle = 0.f;
@@ -803,13 +807,17 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
     if (!Chassis->IsSimulatingPhysics() || !FMath::IsFinite(DeltaSeconds) || DeltaSeconds <= 0.f)
     {
         LongitudinalTransfer.Suspend();
+        SimulationAxleLoad.Suspend();
         SimulationBrakes.Suspend();
         SimulationDrive.Suspend();
+        PowerReapplication.Suspend();
+        LaunchAdmission.Suspend();
         DirectionChange.Suspend();
         SpeedAuthority.Suspend();
         SimulationSurface.Suspend();
         TireThermal.Suspend();
         SteeringGripController.Suspend();
+        YawSaturation.Suspend();
         BrakeGradeController.Suspend();
         // A rejected physics frame must not leave last tick's full road
         // contact displayed after simulation stops or frame validity fails.
@@ -982,12 +990,16 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
         NeutralizeMotionWhenDrivingBlocked();
         return;
     }
+    // Same real angular velocity sample also feeds the tire-thermal and
+    // steering controllers below. Surface uses it only to bound probe travel.
+    const FVector AngularVelocity = Chassis->GetPhysicsAngularVelocityInRadians();
     latebrake::SimulationSurfaceOutput SimulationTires{};
     std::optional<double> QualifiedRollingScale;
     if (bUseSimulationSurface)
     {
         SimulationTires = SimulationSurface.Advance({
-            GroundSample, SurfacePoints, static_cast<double>(Speed), GetTeleportRevision()});
+            GroundSample, SurfacePoints, static_cast<double>(Speed),
+            GetTeleportRevision(), AngularVelocity.Z});
         if (!SimulationTires.Valid)
         {
             NeutralizeMotionWhenDrivingBlocked();
@@ -1093,7 +1105,6 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
     SlipAngleMeter.Observe({static_cast<double>(DeltaSeconds),
         static_cast<double>(LongitudinalSpeed),
         static_cast<double>(LateralSpeed)});
-    const FVector AngularVelocity = Chassis->GetPhysicsAngularVelocityInRadians();
     latebrake::SimulationTireThermalOutput ThermalTires{};
     double TireGripForces = 1.0;
     if (bUseSimulationSurface)
@@ -1123,14 +1134,30 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
     // Only Simulation Inspired uses the inferred rear axle load. Always
     // observe valid rolling/braking frames so leaving the brake cannot
     // reuse stale acceleration; Arcade doesn't retain the estimator.
-    const auto Transfer = !bArcade
-        ? LongitudinalTransfer.Observe({
-            static_cast<double>(DeltaSeconds), Velocity.X, Velocity.Y,
-            Forward.X, Forward.Y, GroundContact})
-        : latebrake::LongitudinalTransferOutput{};
-    if (bArcade)
+    latebrake::LongitudinalTransferOutput Transfer{};
+    if (bUseSimulationSurface)
     {
+        // No axle fractions from a broken physical observation. Current
+        // rear contact may retain a restrictive prior cap only while the
+        // measured four-corner estimate is re-established.
+        Transfer = SimulationAxleLoad.Advance({
+            GroundSample, GetTeleportRevision(), Velocity.X, Velocity.Y,
+            Forward.X, Forward.Y}).Transfer;
         LongitudinalTransfer.Suspend();
+    }
+    else
+    {
+        SimulationAxleLoad.Suspend();
+        if (!bArcade)
+        {
+            Transfer = LongitudinalTransfer.Observe({
+                static_cast<double>(DeltaSeconds), Velocity.X, Velocity.Y,
+                Forward.X, Forward.Y, GroundContact});
+        }
+        else
+        {
+            LongitudinalTransfer.Suspend();
+        }
     }
     const bool bUseSimulationAxleBrakes = !bArcade &&
         !BrakeProfile.HandbrakeActive && IsLocallyControlled() &&
@@ -1331,10 +1358,22 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
         // Malformed supplementary evidence removes only extra yaw
         // authority, not braking, real contact, or base Chaos damping.
         SteeringBudgetFactor = SteeringBudget.Valid ? SteeringBudget.MeanAuthority : 0.0;
+        // Limit only existing steering torque that adds to current yaw
+        // while real lateral correction is saturated. It cannot overwrite
+        // actual force, corrective yaw, or the already reserved brake grip.
+        const auto YawTrim = YawSaturation.Advance({
+            GroundSample, GetTeleportRevision(), LongitudinalSpeed, LateralSpeed,
+            AngularVelocity.Z, Mass, PlannedYaw.TargetYawRadiansPerSecond,
+            PlannedYaw.TorqueZ, SteadyLateralForce.AvailableLateralDeceleration,
+            LateralForce.RightForce, SteadyLateralForce.GripLimited,
+            SteeringBudget.Valid && SteeringBudget.MeanAuthority > 0.0,
+            bEffectiveBraking || DirectionPlan.Brake.OpposingThrottle});
+        SteeringBudgetFactor *= YawTrim.YawDriveScale;
     }
     else
     {
         SteeringGripController.Suspend();
+        YawSaturation.Suspend();
     }
     const float EffectiveThrottle = static_cast<float>(
         latebrake::ModerateHumanSpinThrottle(
@@ -1483,13 +1522,22 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
         return;
     }
     const bool bUseSimulationDrive = bUseSimulationSurface;
+    latebrake::SimulationLaunchFrame LaunchFrame{};
     latebrake::SimulationDriveOutput DriveDelivery{};
     if (bUseSimulationDrive)
     {
+        // Tick has already passed the authoritative green/restart/race gate.
+        // The launch supplement tests the real chassis support and motion;
+        // brake preload may establish readiness but never requests torque.
+        LaunchFrame = LaunchAdmission.Advance({
+            GroundSample, GetTeleportRevision(), LongitudinalSpeed, LateralSpeed,
+            AngularVelocity.Z, Mode->HasLocalPlayerDriver(),
+            !bEffectiveBraking && DirectionPlan.AllowsPropulsion() &&
+                ImpactDrive.AllowsPropulsion});
         DriveDelivery = SimulationDrive.Advance({
             GroundSample, TransmissionFrame, static_cast<double>(LongitudinalSpeed),
-            DirectionPlan.AllowsPropulsion() && ImpactDrive.AllowsPropulsion
-                ? static_cast<double>(EffectiveThrottle) : 0.0,
+            DirectionPlan.AllowsPropulsion() && ImpactDrive.AllowsPropulsion &&
+                LaunchFrame.AllowsPropulsion ? static_cast<double>(EffectiveThrottle) : 0.0,
             bEffectiveBraking});
         if (!DriveDelivery.Valid)
         {
@@ -1500,6 +1548,7 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
     else
     {
         SimulationDrive.Suspend();
+        LaunchAdmission.Suspend();
     }
     float GearPowerFactor = static_cast<float>(
         latebrake::GearAwareMotorPowerFactor(
@@ -1542,11 +1591,12 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
     {
         SpeedAuthority.Suspend();
     }
+    bool bObservedRollingPower = false;
     if (GroundContact.HasDriveContact &&
         !bEffectiveBraking &&
         (bUseSimulationDrive
             ? DirectionPlan.AllowsPropulsion() && ImpactDrive.AllowsPropulsion &&
-                SpeedLimitPlan.Valid &&
+                LaunchFrame.AllowsPropulsion && SpeedLimitPlan.Valid &&
                 SpeedLimitPlan.ExcessCmPerSecond == 0.0 :
          (FMath::Abs(EffectiveThrottle) < 0.01f ||
           FMath::Sign(LongitudinalSpeed) == FMath::Sign(EffectiveThrottle) ||
@@ -1576,7 +1626,7 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
                         SimulationTires.RearGripRelativeCeiling,
                         ThermalTires.RearGripRelativeCeiling))
                 : ContactAndLoadCeiling;
-            const auto Cap = latebrake::CalculateTractionLimitedPropulsion({
+            auto Cap = latebrake::CalculateTractionLimitedPropulsion({
                 static_cast<double>(DeltaSeconds), static_cast<double>(Mass),
                 totalRequest, LateralForce.RightForce * ContactTractionScale,
                 grip, GroundContact.ContactTractionScale, RearTractionCeiling, false});
@@ -1585,12 +1635,40 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
                 NeutralizeMotionWhenDrivingBlocked();
                 return;
             }
+            if (bUseSimulationDrive)
+            {
+                // Moderate only recovery of the existing final common force
+                // envelope; all driver/gear/clutch/boost decisions ran first.
+                const auto Recovery = PowerReapplication.Advance({
+                    GroundSample, GetTeleportRevision(), LongitudinalSpeed, Mass,
+                    TransmissionFrame.Gear, TransmissionFrame.Shifting, totalRequest, Cap});
+                bObservedRollingPower = true;
+                // A contradictory supplemental receipt may withdraw motor
+                // force, not clear real movement or veto the brake/yaw path.
+                if (Recovery.Cap.Valid)
+                {
+                    Cap = Recovery.Cap;
+                }
+                else
+                {
+                    Cap.ForwardForce = 0.0;
+                    Cap.ForceScale = 0.0;
+                }
+            }
             // The same factor applies to base, nitro and draft force.
             // Do not apply the estimated rear scale a second time.
             GearPowerFactor *= static_cast<float>(Cap.ForceScale);
         }
-        Chassis->AddForce(Forward * DriveForce * EffectiveThrottle *
-            static_cast<float>(Surface.MotorMultiplier) * ImpactMotorScale * EngineMotorScale * GearPowerFactor);
+        const FVector BaseMotorForce = Forward * DriveForce * EffectiveThrottle *
+            static_cast<float>(Surface.MotorMultiplier) * ImpactMotorScale * EngineMotorScale * GearPowerFactor;
+        Chassis->AddForce(BaseMotorForce);
+        if (bUseSimulationDrive && LaunchFrame.LaunchPermit != 0)
+        {
+            // Read the exact vector submitted to Chaos, not a reconstructed
+            // demand or an estimate of the body's subsequent impulse.
+            const double SubmittedBaseForce = FVector::DotProduct(BaseMotorForce, Forward);
+            LaunchAdmission.RecordMotorSubmission(LaunchFrame.LaunchPermit, SubmittedBaseForce);
+        }
         // Preserve the baseline motor path; an active, human-only nitro
         // adds at most 38% bounded arcade acceleration on this same frame.
         if (NitroDrive.Active)
@@ -1623,6 +1701,12 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
             ContactTractionScale);
     }
 
+    if (!bObservedRollingPower)
+    {
+        // No propulsion branch, so no current capacity interval can
+        // bridge braking, launch/impact interlocks, or lost contact.
+        PowerReapplication.Suspend();
+    }
     if (SpeedLimitPlan.Phase == latebrake::SimulationSpeedPhase::SoftLimiting)
     {
         Chassis->AddForce(FVector(SpeedLimitPlan.ForceX, SpeedLimitPlan.ForceY, 0.0));
@@ -2749,14 +2833,18 @@ void ALatebrakeCarPawn::SelectArcade()
     if (HandlingMode != ELatebrakeHandlingMode::Arcade)
     {
         LateralGripResponse.Suspend();
+        SimulationAxleLoad.Suspend();
         SimulationBrakes.Suspend();
         SimulationDrive.Suspend();
+        PowerReapplication.Suspend();
+        LaunchAdmission.Suspend();
         ImpactRecovery.Suspend();
         DirectionChange.Suspend();
         SpeedAuthority.Suspend();
         SimulationSurface.Suspend();
         TireThermal.Suspend();
         SteeringGripController.Suspend();
+        YawSaturation.Suspend();
         BrakeGradeController.Suspend();
         SimulationPit.Suspend();
         PitService.Suspend();
@@ -2769,14 +2857,18 @@ void ALatebrakeCarPawn::SelectSimulation()
     if (HandlingMode != ELatebrakeHandlingMode::SimulationInspired)
     {
         LateralGripResponse.Suspend();
+        SimulationAxleLoad.Suspend();
         SimulationBrakes.Suspend();
         SimulationDrive.Suspend();
+        PowerReapplication.Suspend();
+        LaunchAdmission.Suspend();
         ImpactRecovery.Suspend();
         DirectionChange.Suspend();
         SpeedAuthority.Suspend();
         SimulationSurface.Suspend();
         TireThermal.Suspend();
         SteeringGripController.Suspend();
+        YawSaturation.Suspend();
         BrakeGradeController.Suspend();
         SimulationPit.Suspend();
         PitService.Suspend();

@@ -23,7 +23,10 @@ class ImpactTurnCompositionBindingTests(unittest.TestCase):
             self.assertIn(control, optional)
         tick = car.split("void ALatebrakeCarPawn::Tick(", 1)[1].split("\nvoid ", 1)[0]
         self.assertIn("AngularVelocity.Z, TouchDrive.ThrottleActive() ? 1.0 : Throttle", tick)
-        self.assertEqual(tick.count("ImpactDrive.AllowsPropulsion"), 2)
+        self.assertEqual(tick.count("ImpactDrive.AllowsPropulsion"), 3)
+        launch = tick.split("LaunchFrame = LaunchAdmission.Advance({", 1)[1].split("});", 1)[0]
+        self.assertIn("!bEffectiveBraking && DirectionPlan.AllowsPropulsion() &&", launch)
+        self.assertIn("ImpactDrive.AllowsPropulsion", launch)
         self.assertIn("RightGripForce, bEffectiveBraking || DirectionPlan.Brake.OpposingThrottle", tick)
         self.assertIn("if (PitService.Observe(PitSample))", tick)
         self.assertNotIn("ImpactRecovery.Reset();", tick)

@@ -15,10 +15,11 @@ class SimulationSurfaceBindingTests(unittest.TestCase):
         tick = pawn.split("void ALatebrakeCarPawn::Tick(", 1)[1]
         order = ("bUseSimulationSurface = !bArcade && IsLocallyControlled()",
                  "Hit.ImpactPoint.X", "Hit.ImpactPoint.Y", "EvaluateChassisGroundContact(",
-                 "SimulationSurface.Advance(", "CalculateProgressiveRoadLoad(")
+                 "GetPhysicsAngularVelocityInRadians()", "SimulationSurface.Advance(", "CalculateProgressiveRoadLoad(")
         self.assertEqual([tick.index(x) for x in order], sorted(tick.index(x) for x in order))
         self.assertIn("Cast<APlayerController>(GetController()) != nullptr", tick)
-        self.assertIn("GroundSample, SurfacePoints, static_cast<double>(Speed), GetTeleportRevision()", tick)
+        self.assertIn("GroundSample, SurfacePoints, static_cast<double>(Speed),\n"
+                      "            GetTeleportRevision(), AngularVelocity.Z", tick)
         self.assertIn("QualifiedRollingScale = SimulationTires.RollingResistanceMultiplier", tick)
         self.assertIn("bArcade, Surface.OffPavement}, QualifiedRollingScale", tick)
 
