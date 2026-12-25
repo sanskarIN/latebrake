@@ -78,7 +78,7 @@ class UnrealRivalStraightPassBindingTests(unittest.TestCase):
         self.assertIn("if (RetiredGate == s.NextGate)", POLICY)
         self.assertIn("void AbortUntilGateChange() noexcept", POLICY)
         emergency = RIVAL.split("if (PassResolution.AbortPassing)", 1)[1].split(
-            "const latebrake::PilotCommand FollowingCommand", 1)[0]
+            "const latebrake::PilotCommand JunctionPaced", 1)[0]
         self.assertIn("StraightPassAssist.AbortUntilGateChange();", emergency)
         self.assertNotIn("StraightPassAssist.Reset();", emergency)
 

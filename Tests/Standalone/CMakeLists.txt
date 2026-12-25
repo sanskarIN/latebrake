@@ -3212,3 +3212,9 @@ target_sources(latebrake_research_SimulationPowerReapplication PRIVATE
 add_latebrake_portable_research_test(RivalRecoveryCorridorHandoff)
 target_sources(latebrake_research_RivalRecoveryCorridorHandoff PRIVATE
     ../../Source/Latebrake/Private/AI/RivalRecoveryCorridorHandoff.cpp)
+
+# Exercise the full measured oncoming corridor and checked live state machine.
+add_latebrake_portable_research_test(RivalOncomingYield)
+target_sources(latebrake_research_RivalOncomingYield PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalOncomingCorridor.cpp
+    ../../Source/Latebrake/Private/AI/RivalOncomingYield.cpp)

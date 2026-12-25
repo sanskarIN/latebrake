@@ -56,6 +56,9 @@ struct SimulationDriveOutput final
     // The existing combined-grip limiter consumes this as a ceiling;
     // callers must not multiply the same contact scale into torque again.
     double RearTractionLimit = 0.0;
+    // Portion of this frame used to budget modeled drivetrain torque.
+    // This reports a time-weighted request, not Chaos substep actuation.
+    double CoupledIntervalSeconds = 0.0;
 };
 
 class SimulationDriveDelivery final
@@ -68,6 +71,8 @@ public:
 
 private:
     int PreviousGear = 0; // 0 means no accepted gear observation
+    unsigned PreviousRearMask = 0;
+    bool PreviousPoweredShiftWitness = false;
     double Coupling = 0.0;
     double ModeledRpm = 900.0;
     bool IsRecoupling = false;

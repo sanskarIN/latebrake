@@ -21,6 +21,7 @@
 #include "AI/RivalLandingHandback.h"
 #include "AI/RivalGridLaunchExposure.h"
 #include "AI/RivalRecoveryCorridorHandoff.h"
+#include "AI/RivalOncomingYield.h"
 #include "Racing/CheckpointMotionTrace.h"
 #include "AI/RivalFollowingBrakeHold.h"
 #include "AI/RivalGripPace.h"
@@ -87,6 +88,7 @@ private:
     latebrake::RivalLandingHandback LandingHandback;
     latebrake::RivalGridLaunchExposure GridLaunchExposure;
     latebrake::RivalRecoveryCorridorHandoff RecoveryCorridorHandoff;
+    latebrake::RivalOncomingYield OncomingYield;
     uint64 OpponentEpochSequence = 0;
     uint64 HeadwayObservationSequence = 0;
     latebrake::CheckpointMotionTrace RivalGateTrace;
