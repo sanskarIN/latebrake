@@ -396,8 +396,22 @@ int main()
           offsetLanding.Pose.Position.Y != preferred.Position.Y &&
           offsetLanding.Pose.HeadingDegrees == preferred.HeadingDegrees,
           "a blocked primary may only move laterally at the same route station");
+    // A sweep starting at the center only reaches one side. Start at
+    // +600 cm and cross to -600 cm during the 0.4-second forecast.
     auto crossingHuman = occupiedPrimary;
-    crossingHuman.VelocityY = -2200.0;
+    crossingHuman.Pose.Position.Y += 600.0;
+    Check(latebrake::SelectSingleRivalRecovery(0, crossingHuman).Status ==
+              SingleRivalRecoveryStatus::PrimaryClear,
+          "the same stationary pose leaves the center recovery clear");
+    crossingHuman.VelocityY = -3000.0;
+    for (const double offset : latebrake::SingleRivalRecoveryOffsetsCm)
+    {
+        latebrake::CircuitPose candidate{};
+        Check(latebrake::TrySingleRivalRecoveryPose(0, offset, candidate) &&
+              latebrake::PredictedRecoveryFootprintsOverlap(
+                  candidate, crossingHuman.Pose, 0.0, crossingHuman.VelocityY),
+              "the observed full-width sweep overlaps each recovery footprint");
+    }
     const auto blockedLanding = latebrake::SelectSingleRivalRecovery(0, crossingHuman);
     Check(!blockedLanding.Safe() &&
           blockedLanding.Status == SingleRivalRecoveryStatus::AllCandidatesBlocked,
