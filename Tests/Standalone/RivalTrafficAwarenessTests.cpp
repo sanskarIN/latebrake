@@ -149,6 +149,47 @@ int main()
     Require(!noCatch.Brake && noCatch.Throttle == cruise.Throttle,
             "lateral merging with no longitudinal closing is not a rear-catch");
 
+    // The legacy point sample at rear clearance (t = 0.659s) sees
+    // 271cm; the player reaches the 225cm lane while the rival is closer.
+    auto lateCrossing = Traffic(1500, 600, 2200, 500);
+    lateCrossing.PlayerWorldVelocityY = -500;
+    const auto lateEntry = YieldRivalToPlayer(cruise, lateCrossing);
+    Require(lateEntry.Brake && lateEntry.Throttle == 0.0 &&
+            lateEntry.Steering == cruise.Steering && !lateEntry.Arrived,
+            "late cut-in inside the longitudinal risk window is not missed");
+
+    auto mirroredLate = lateCrossing;
+    mirroredLate.PlayerY *= -1;
+    mirroredLate.PlayerWorldVelocityY *= -1;
+    Require(YieldRivalToPlayer(cruise, mirroredLate).Brake,
+            "late cut-in is symmetric around the rival's center axis");
+
+    auto otherwiseSame = lateCrossing;
+    otherwiseSame.PlayerWorldVelocityY = -350;
+    const auto afterCenter = YieldRivalToPlayer(cruise, otherwiseSame);
+    Require(!afterCenter.Brake && afterCenter.Throttle == cruise.Throttle,
+            "entry after center alignment cannot create a rear-catch brake");
+
+    auto earlyClear = lateCrossing;
+    earlyClear.PlayerWorldVelocityY = -1400;
+    const auto cleared = YieldRivalToPlayer(cruise, earlyClear);
+    Require(!cleared.Brake && cleared.Throttle == cruise.Throttle,
+            "a completed crossing before rear clearance remains unblocked");
+
+    auto alreadyClose = Traffic(200, 300, 2200, 500);
+    alreadyClose.PlayerWorldVelocityY = -12000;
+    Require(YieldRivalToPlayer(cruise, alreadyClose).Brake,
+            "a crossing inside current clearance can finish before 100 ms");
+
+    auto clipHorizon = Traffic(3300, 900, 2700, 200);
+    clipHorizon.PlayerWorldVelocityY = -525;
+    const auto horizonMiss = YieldRivalToPlayer(cruise, clipHorizon);
+    Require(!horizonMiss.Brake && horizonMiss.Throttle == cruise.Throttle,
+            "crossing just after the 1.25-second prediction cap is ignored");
+    clipHorizon.PlayerWorldVelocityY = -570;
+    Require(YieldRivalToPlayer(cruise, clipHorizon).Brake,
+            "longitudinally valid crossing just before the cap is caught");
+
     const auto mildClose = YieldRivalToPlayer(
         cruise, Traffic(350, 0, 1600.0, 1400.0));
     Require(!mildClose.Brake && mildClose.Throttle < cruise.Throttle,

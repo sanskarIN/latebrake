@@ -105,8 +105,10 @@ latebrake::DesktopMenuMouseAction ALatebrakeRaceHUD::HitTestMenuMouse(
 void ALatebrakeRaceHUD::DrawHUD()
 {
     Super::DrawHUD();
-    if (!GEngine || !PlayerOwner || !Canvas)
+    if (!GEngine || !PlayerOwner || !Canvas || !GetWorld())
     {
+        SimulationGround.Reset();
+        GroundCoveragePawn.Reset();
         return;
     }
 
@@ -120,6 +122,8 @@ void ALatebrakeRaceHUD::DrawHUD()
         RivalProximityHint.Reset();
         RivalRelativeMotionHint.Reset();
         LastWayfindingPawn.Reset();
+        SimulationGround.Reset();
+        GroundCoveragePawn.Reset();
         MenuPager.Reset();
         return;
     }
@@ -221,6 +225,27 @@ void ALatebrakeRaceHUD::DrawHUD()
     };
 
     const latebrake::RaceProgress& Race = Mode->GetRace();
+    const bool bSimulationGroundEligible = !bCompact &&
+        Car->GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired &&
+        Mode->IsCircuitReadyForGameplay() && Mode->IsRestartPlacementReady() &&
+        Mode->HasLocalPlayerDriver() && Mode->IsRaceStartGreen() &&
+        !Race.IsFinished() && !Mode->IsMenuOpen() && !Mode->IsFocusLossGuardActive() &&
+        !Mode->IsManualRacePauseActive() && !UGameplayStatics::IsGamePaused(this) &&
+        Car->IsRacePhysicsReady();
+    const uint64 CurrentGroundSession = Mode->GetCheckpointSessionRevision();
+    const uint64 CurrentGroundTeleport = Car->GetTeleportRevision();
+    if (GroundCoveragePawn.Get() != Car || GroundCoverageSession != CurrentGroundSession ||
+        GroundCoverageTeleport != CurrentGroundTeleport)
+    {
+        SimulationGround.Reset();
+        GroundCoveragePawn = Car;
+        GroundCoverageSession = CurrentGroundSession;
+        GroundCoverageTeleport = CurrentGroundTeleport;
+    }
+    const latebrake::ChassisContactReadout LiveGround =
+        bSimulationGroundEligible ? Car->GetGroundContactReadout() :
+            latebrake::ChassisContactReadout{};
+    SimulationGround.Observe(Race.GetElapsedSeconds(), LiveGround, bSimulationGroundEligible);
 
     if (Mode->IsMenuOpen())
     {
@@ -1335,7 +1360,23 @@ void ALatebrakeRaceHUD::DrawHUD()
     {
         const latebrake::ChassisContactReadout Contact =
             Car->GetGroundContactReadout();
-        if (Contact.Live)
+        const auto GroundWindow = SimulationGround.Read();
+        if (bSimulationGroundEligible && GroundWindow.HasCoverage)
+        {
+            // Replaces the same optional diagnostics row; timing and
+            // touch layout receive exactly their existing line budget.
+            const double inverse = 100.0 / GroundWindow.ObservedSeconds;
+            const int32 Full = FMath::Clamp(
+                static_cast<int32>(GroundWindow.FullSeconds * inverse + 0.5), 0, 100);
+            const int32 Partial = FMath::Clamp(
+                static_cast<int32>(GroundWindow.PartialSeconds * inverse + 0.5), 0, 100 - Full);
+            Line(FString::Printf(TEXT("SIM 4S F/P/O %d/%d/%d%% | %d%% OBS"),
+                Full, Partial, 100 - Full - Partial, FMath::Clamp(static_cast<int32>(
+                    GroundWindow.ObservedSeconds * 100.0 / latebrake::GroundCoverageWindowSeconds + 0.5),
+                    0, 100)), Contact.Status == latebrake::ChassisContactStatus::Full
+                    ? Primary : Accent);
+        }
+        else if (Contact.Live)
         {
             const TCHAR* GroundName =
                 Contact.Status == latebrake::ChassisContactStatus::Full

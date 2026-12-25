@@ -18,30 +18,32 @@ class UnrealRivalPassTrafficResolutionBindingTests(unittest.TestCase):
     def test_actual_physical_ai_applies_traffic_and_hold_before_reconciling(self):
         for fragment in (
             '#include "AI/RivalPassTrafficResolution.h"',
-            "StraightPassAssist.Apply(Command, {",
+            "StraightPassAssist.Apply(Command, PassSample)",
             "UGameplayStatics::GetPlayerPawn(this, 0)",
             "Player->GetVelocity()",
             "const latebrake::PilotCommand SafePassCommand = Passing.Command;",
-            "latebrake::YieldRivalToPlayer(SafePassCommand, {",
+            "latebrake::YieldRivalToPlayer(HeadwayCommand, {",
             "const latebrake::PilotCommand HeldTrafficCommand =",
             "FollowingBrakeHold.Apply(",
             "latebrake::ResolveRivalPassTraffic(",
             "Command, Passing, HeldTrafficCommand",
             "if (PassResolution.AbortPassing)",
             "StraightPassAssist.Reset();",
-            "const latebrake::PilotCommand FollowingCommand = PassResolution.Command;",
+            "const latebrake::PilotCommand FollowingCommand = RoadEdgeReentry.Apply(",
             "latebrake::ModerateRivalYawRate(FollowingCommand, {",
             "SpinThrottleGuard.Apply(",
             "SetAutonomousControls(static_cast<float>(SafeSpinCommand.Throttle)",
         ):
             self.assertIn(fragment, PAWN)
-        entry = PAWN.split("const latebrake::RivalPassOutput Passing =", 1)[1]
+        entry = PAWN.split("const latebrake::RivalPassOutput ProposedPass =", 1)[1]
         order = (
-            "StraightPassAssist.Apply(Command, {",
-            "YieldRivalToPlayer(SafePassCommand, {",
+            "StraightPassAssist.Apply(Command, PassSample)",
+            "PassIntent.Apply(Command, ProposedPass, LocalTrafficSnapshot, bCommittedPass)",
+            "PassReturn.Apply(Command, LegacyPassing, {PassSample,",
+            "YieldRivalToPlayer(HeadwayCommand, {",
             "FollowingBrakeHold.Apply(",
             "latebrake::ResolveRivalPassTraffic(",
-            "const latebrake::PilotCommand FollowingCommand = PassResolution.Command;",
+            "const latebrake::PilotCommand FollowingCommand = RoadEdgeReentry.Apply(",
             "latebrake::ModerateRivalYawRate(FollowingCommand, {",
             "SpinThrottleGuard.Apply(",
             "SetAutonomousControls(static_cast<float>(SafeSpinCommand.Throttle)",

@@ -131,6 +131,67 @@ class RivalNoApproachBindingTests(unittest.TestCase):
         self.assertIn("if (!RecoveryPending)", self.route)
         self.assertIn("RecoveryPending = false;", self.route)
 
+    def test_traffic_hold_defers_stall_without_masking_verified_gate(self):
+        tick = self.rival.split("void ALatebrakeRivalCar::Tick(", 1)[1]
+        block = "const bool bStallEvidenceBlockedByTraffic ="
+        self.assertLess(tick.index(block), tick.index("Route.ObserveVerifiedGate("))
+        self.assertLess(tick.index(block), tick.index("FollowingBrakeHold.Apply("))
+        self.assertIn("!bPlayerReady || FollowingBrakeHold.GetRemainingSeconds() > 0.0", tick)
+        self.assertIn("bVerifiedGateCrossed, bStallEvidenceBlockedByTraffic,", tick)
+        self.assertIn("bPermitRecoveryRequest);", tick)
+        defer = "if (requiresPlaneCrossing && observationBlockedByTraffic)"
+        self.assertLess(self.route.index("++NextWaypoint;"), self.route.index(defer))
+        self.assertLess(self.route.index(defer), self.route.index("bool noApproachStall"))
+        self.assertIn("SuspendObservation();", self.route.split(defer, 1)[1].split("}", 1)[0])
+
+    def test_simulation_rejoin_ramp_is_after_authoritative_recovery_and_brakes(self):
+        tick = self.rival.split("void ALatebrakeRivalCar::Tick(", 1)[1]
+        markers = (
+            "Route.ReportRecoveryResult(bRecovered);",
+            "RejoinPace.OnRecoveryResult(bReported && bRecovered &&",
+            "SpinThrottleGuard.Apply(",
+            "RejoinPace.Apply(",
+            "SetAutonomousControls(static_cast<float>(SafeSpinCommand.Throttle)",
+        )
+        self.assertEqual([tick.index(m) for m in markers],
+                         sorted(tick.index(m) for m in markers))
+        self.assertIn("SpinLimitedCommand, static_cast<double>(DeltaSeconds),", tick)
+        self.assertIn("GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired", tick)
+        self.assertIn("RejoinPace.Suspend();", tick)
+        self.assertIn("RejoinPace.Reset();", tick)
+        policy = load("Source/Latebrake/Public/AI/RivalRejoinPace.h")
+        for forbidden in ("TryRecoverTo", "SetAutonomousControls", "CompletedLaps",
+                          "RegisterCheckpoint", "SetActorLocation"):
+            self.assertNotIn(forbidden, policy)
+
+    def test_sim_recovery_preflight_gates_attempt_budget_not_checkpoint_credit(self):
+        tick = self.rival.split("void ALatebrakeRivalCar::Tick(", 1)[1]
+        markers = (
+            "RivalGateTrace.Sample(",
+            "Route.MayRequestRecoveryOnNextFrame(",
+            "SelectSingleRivalRecovery(Next, {",
+            "Route.ObserveVerifiedGate(",
+            "if (Observation.NeedsRecovery)",
+            "const bool bRecovered = TryRecoverTo(",
+            "Route.ReportRecoveryResult(bRecovered)",
+        )
+        self.assertEqual([tick.index(m) for m in markers],
+                         sorted(tick.index(m) for m in markers))
+        guard = tick.split("if (bSimulationRecovery && bPlayerReady", 1)[1].split(
+            "const bool bPermitRecoveryRequest", 1)[0]
+        self.assertIn("!bVerifiedGateCrossed", guard)
+        self.assertIn("const ALatebrakeCarPawn* Human = Player;", guard)
+        self.assertIn("Human->GetVelocity()", guard)
+        self.assertIn("Human->GetUniqueID()", guard)
+        self.assertIn("!bSimulationRecovery || RecoveryLanding.Safe()", tick)
+        self.assertIn("? RecoveryLanding.Pose : latebrake::RivalRecovery(RecoveryIndex)", tick)
+        reject = self.route.index("if (!permitsRecoveryRequest)")
+        self.assertLess(self.route.index("++NextWaypoint;"), reject)
+        self.assertLess(reject, self.route.index("++Recoveries;"))
+        self.assertLess(reject, self.route.index("RecoveryPending = true;"))
+        self.assertIn("MayRequestRecoveryOnNextFrame", self.tests)
+        self.assertIn("SingleRivalRecoveryStatus::AllCandidatesBlocked", self.tests)
+
     def test_stress_suite_is_in_strict_cxx_matrix(self):
         self.assertIn("RivalNoApproachRecoveryTests.cpp", self.cmake)
         self.assertIn("NAME RivalNoApproachRecovery", self.cmake)

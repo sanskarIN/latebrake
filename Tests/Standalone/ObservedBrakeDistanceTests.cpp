@@ -112,6 +112,123 @@ int main()
               "low deceleration does not become trusted");
     }
 
+
+    using latebrake::BrakeProjectionEvidence;
+    const auto advance = [](ObservedBrakeDistance& observed, double& speed,
+                            double rate, double dt)
+    {
+        speed -= rate * dt;
+        return observed.Observe(Sample(dt, speed, speed));
+    };
+
+    // Different frame partitions see the same piecewise-constant
+    // deceleration inputs. Their projected rate must agree with the
+    // exact reference, but this is not a cross-rate Chaos replay.
+    double matchedRate = 0.0;
+    double matchedDistance = 0.0;
+    for (int hz : {60, 120, 240})
+    {
+        const double dt = 1.0 / hz;
+        ObservedBrakeDistance response;
+        double speed = 4000.0;
+        Check(!response.Observe(Sample(dt, speed, speed)) &&
+              response.GetEvidence() == BrakeProjectionEvidence::AwaitingStableRate,
+              "a baseline cannot be a live stopping estimate");
+        for (int i = 0; i < hz / 2; ++i)
+            Check(advance(response, speed, 800.0, dt),
+                  "stable original brake samples accepted");
+        Check(response.HasLiveEstimate() &&
+              response.GetEvidence() == BrakeProjectionEvidence::Available,
+              "stable in-game rate becomes available");
+        // A small, sustained change still describes the current rate.
+        for (int i = 0; i < hz / 4; ++i)
+            Check(advance(response, speed, 925.0, dt),
+                  "moderate valid change remains an observation");
+        const double expectedRate = 925.0 + (800.0 - 925.0) *
+            std::exp(-.25 / ObservedBrakeDistance::SmoothingSeconds);
+        Check(response.HasLiveEstimate() &&
+              Near(response.GetObservedDecelerationMetersPerSecondSquared(),
+                   expectedRate * .01, 1.0e-9),
+              "time-aware update matches continuous step response");
+        const double expectedDistance = .01 * speed * speed / (2.0 * expectedRate);
+        Check(Near(response.GetDistanceMeters(), expectedDistance, 1.0e-8),
+              "projection uses the same analytic state and current sampled speed");
+        if (hz == 60)
+        {
+            matchedRate = response.GetObservedDecelerationMetersPerSecondSquared();
+            matchedDistance = response.GetDistanceMeters();
+        }
+        else
+        {
+            Check(Near(response.GetObservedDecelerationMetersPerSecondSquared(), matchedRate) &&
+                  Near(response.GetDistanceMeters(), matchedDistance),
+                  "matched rate profile agrees at 60, 120 and 240 Hz");
+        }
+    }
+
+    ObservedBrakeDistance transitions;
+    const double dt = .02;
+    double current = 4300.0;
+    (void)transitions.Observe(Sample(dt, current, current));
+    for (int i = 0; i < 25; ++i)
+        Check(advance(transitions, current, 650.0, dt), "stable braking phase");
+    Check(transitions.HasLiveEstimate(), "steady fixture has a live estimate");
+    Check(advance(transitions, current, 1500.0, dt) &&
+          transitions.GetEvidence() == BrakeProjectionEvidence::RateChanging &&
+          !transitions.HasLiveEstimate() && transitions.GetDistanceMeters() == 0.0,
+          "plausible abrupt rate change revokes stale stopping distance immediately");
+    for (int i = 0; i < 5; ++i)
+    {
+        Check(advance(transitions, current, 1500.0, dt) && !transitions.HasLiveEstimate(),
+              "brief new regime cannot immediately reacquire confidence");
+    }
+    for (int i = 0; i < 42; ++i)
+        Check(advance(transitions, current, 1500.0, dt),
+              "plausible stable new rate remains an accepted observation");
+    Check(transitions.HasLiveEstimate() &&
+          transitions.GetObservedDecelerationMetersPerSecondSquared() > 14.8,
+          "new prediction requires fresh steady observations after the change");
+    Check(!transitions.Observe(Sample(.02, current, current, false)) &&
+          transitions.GetEvidence() == BrakeProjectionEvidence::NoContinuousSample,
+          "brake release clears all prediction history and status");
+
+    // Alternating individually valid rates were formerly summarized with
+    // one persuasive number. Time-weighted variance now withholds it.
+    ObservedBrakeDistance alternating;
+    current = 6100.0;
+    (void)alternating.Observe(Sample(dt, current, current));
+    for (int i = 0; i < 100; ++i)
+    {
+        Check(advance(alternating, current, i % 2 ? 1250.0 : 520.0, dt),
+            "variable individual braking samples stay physically plausible");
+        if (i >= 12)
+        {
+            Check(!alternating.HasLiveEstimate() &&
+                alternating.GetEvidence() == BrakeProjectionEvidence::RateChanging &&
+                alternating.GetDistanceMeters() == 0.0,
+                "repeated high variation cannot masquerade as a steady projection");
+        }
+    }
+
+    // A small newly observed drop shouldn't resurrect the older result
+    // after a genuine discontinuity even when both runs are internally stable.
+    transitions.Reset();
+    current = 2300.0;
+    (void)transitions.Observe(Sample(.05, current, current));
+    for (int i = 0; i < 4; ++i)
+        (void)advance(transitions, current, 430.0, .05);
+    Check(transitions.HasLiveEstimate(), "pre-gap stable evidence");
+    const double unobserved = current - 60.0;
+    Check(!transitions.Observe(Sample(.3, unobserved, unobserved)) &&
+          transitions.GetConsecutivePairs() == 0 && !transitions.HasLiveEstimate(),
+          "dropped interval cannot be represented as qualified deceleration");
+    (void)transitions.Observe(Sample(.05, unobserved, unobserved));
+    current = unobserved;
+    (void)advance(transitions, current, 430.0, .05);
+    Check(!transitions.HasLiveEstimate() &&
+          transitions.GetEvidence() == BrakeProjectionEvidence::AwaitingStableRate,
+          "only measured pairs after the reset count toward reacquisition");
+
     // Stress constant-rate braking within the plausible source bounds.
     // Each race segment starts with a fresh sample following a reset.
     for (int run = 0; run < 5000; ++run)

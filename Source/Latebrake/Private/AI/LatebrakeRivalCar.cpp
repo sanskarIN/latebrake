@@ -9,11 +9,15 @@
 #include "AI/RivalPassTrafficResolution.h"
 #include "AI/RivalEngineHeatPace.h"
 #include "AI/RivalDriveReadiness.h"
+#include "AI/FleetLineAim.h"
+#include "AI/SingleRivalRecoverySelection.h"
 #include "Track/CircuitLayout.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "Game/LatebrakeRaceGameMode.h"
 #include "Kismet/GameplayStatics.h"
+
+#include <algorithm>
 
 ALatebrakeRivalCar::ALatebrakeRivalCar()
 {
@@ -21,12 +25,39 @@ ALatebrakeRivalCar::ALatebrakeRivalCar()
     AutoPossessPlayer = EAutoReceiveInput::Disabled;
 }
 
+void ALatebrakeRivalCar::ResetOpponentTrafficMemory()
+{
+    // No changes to the rival's own gate trace, route credit, recovery
+    // ledger, or grip/rejoin state follow from moving a different car.
+    FollowingBrakeHold.Reset();
+    StraightPassAssist.Reset();
+    PassReturn.Reset();
+    LocalHeadway.Reset();
+    PassIntent.Reset();
+    PitMergeCourtesy.Reset();
+    BendLineStrategy.Reset();
+}
+
 void ALatebrakeRivalCar::ResetPilot()
 {
     LastQualifiedSessionRevision = 0;
     bHasQualifiedSessionRevision = false;
     Route.Reset();
+    FinishClearance.Reset();
+    VerifiedTurnHandoff.Reset();
+    RoadEdgeReentry.Reset();
+    RejoinPace.Reset();
     RivalGateTrace.Reset();
+    GateReapproach.Reset();
+    BendLineStrategy.Reset();
+    PassReturn.Reset();
+    RoutePacePreview.Reset();
+    LocalHeadway.Reset();
+    PassIntent.Reset();
+    PitMergeCourtesy.Reset();
+    HeadwayObservationSequence = 0;
+    OpponentEpoch.Reset();
+    OpponentEpochSequence = 0;
     FollowingBrakeHold.Reset();
     GripPace.Reset();
     SurfaceDamagePace.Reset();
@@ -42,13 +73,74 @@ void ALatebrakeRivalCar::ConfigurePilot(int32 CheckpointCount, int32 RequiredLap
     LastQualifiedSessionRevision = 0;
     bHasQualifiedSessionRevision = false;
     Route.Configure(CheckpointCount, RequiredLaps);
+    FinishClearance.Reset();
+    VerifiedTurnHandoff.Reset();
+    RoadEdgeReentry.Reset();
+    RejoinPace.Reset();
     RivalGateTrace.Reset();
+    GateReapproach.Reset();
+    BendLineStrategy.Reset();
+    PassReturn.Reset();
+    RoutePacePreview.Reset();
+    LocalHeadway.Reset();
+    PassIntent.Reset();
+    PitMergeCourtesy.Reset();
+    HeadwayObservationSequence = 0;
+    OpponentEpoch.Reset();
+    OpponentEpochSequence = 0;
     FollowingBrakeHold.Reset();
     GripPace.Reset();
     SurfaceDamagePace.Reset();
     SpinThrottleGuard.Reset();
         StraightPassAssist.Reset();
     SetAutonomousControls(0.f, 0.f, false);
+}
+
+void ALatebrakeRivalCar::ApplyFinishClearance(float DeltaSeconds, bool bRaceStillOpen)
+{
+    if (!FinishClearance.Active() || !bRaceStillOpen)
+    {
+        FinishClearance.Reset();
+        SetAutonomousControls(0.f, 0.f, true);
+        return;
+    }
+    const auto* Player = Cast<ALatebrakeCarPawn>(UGameplayStatics::GetPlayerPawn(this, 0));
+    const bool bMeasuredPlayer = IsValid(Player) && Player->IsRacePhysicsReady();
+    const FVector Position = GetActorLocation();
+    const FVector Velocity = GetVelocity();
+    const FVector OtherPosition = bMeasuredPlayer
+        ? Player->GetActorLocation() : FVector::ZeroVector;
+    const FVector OtherVelocity = bMeasuredPlayer
+        ? Player->GetVelocity() : FVector::ZeroVector;
+    const auto Ground = GetGroundContactReadout();
+    const bool bMeasuredPaved =
+        Ground.Live && Ground.QualifiedProbes >= 2 && IsRacePhysicsReady() &&
+        GetSurfaceTraction().HasValidSample() && !GetSurfaceTraction().IsOffPavement() &&
+        GetTireCondition().HasValidSample() && GetCollisionDamage().HasEligibleFrame() &&
+        GetBrakeHeat().HasValidSample();
+    // Reuse exactly the measured service-brake forecast used in driving.
+    // The resulting optional clearance still cannot exert a motor or steer.
+    const auto Brake = latebrake::ApplyRivalCornerBrakeEnvelope(
+        {0.0, 0.0, false, false}, {
+            FinishClearance.FinishGate(), {Position.X, Position.Y},
+            FVector(Velocity.X, Velocity.Y, 0.f).Size(), 1.0,
+            GetTireCondition().GripMultiplier(), GetCollisionDamage().LateralGripMultiplier(),
+            GetBrakeHeat().ServiceBrakeMultiplier(), false, bMeasuredPaved
+        });
+    const auto Rollout = FinishClearance.Observe({
+        {{Position.X, Position.Y}, static_cast<double>(GetActorRotation().Yaw)},
+        {{OtherPosition.X, OtherPosition.Y}, bMeasuredPlayer
+            ? static_cast<double>(Player->GetActorRotation().Yaw) : 0.0},
+        {Velocity.X, Velocity.Y}, {OtherVelocity.X, OtherVelocity.Y},
+        static_cast<double>(DeltaSeconds), Brake.SafeDecelerationCmPerSecondSquared,
+        GetTeleportRevision(),
+        bMeasuredPlayer ? static_cast<uint64>(Player->GetUniqueID()) + 1 : 0,
+        bMeasuredPlayer ? Player->GetTeleportRevision() : 0,
+        GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired,
+        bRaceStillOpen, Route.IsFinished(), bMeasuredPaved && Brake.Valid,
+        bMeasuredPlayer
+    });
+    SetAutonomousControls(0.f, 0.f, Rollout.Brake);
 }
 
 void ALatebrakeRivalCar::Tick(float DeltaSeconds)
@@ -64,13 +156,25 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
             Mode->IsCircuitReadyForGameplay(),
             UGameplayStatics::IsGamePaused(this) || Mode->IsMenuOpen() ||
                 Mode->IsFocusLossGuardActive() || Mode->IsManualRacePauseActive(),
-            Mode->HasLocalPlayerDriver(), Route.IsFinished()))
+            Mode->HasLocalPlayerDriver(), Route.IsFinished() && !FinishClearance.Active()))
     {
         // A paused or unready chassis may skip rival ticks entirely.
         // Never carry nearly-eight seconds of pre-pause stall into
         // an immediate post-resume recovery or teleport request.
         Route.SuspendObservation();
+        FinishClearance.Reset();
+        VerifiedTurnHandoff.Reset();
+        RoadEdgeReentry.Reset();
+        OpponentEpoch.Reset();
+        RejoinPace.Suspend();
         RivalGateTrace.Reset();
+        GateReapproach.Reset();
+        BendLineStrategy.Reset();
+        PassReturn.Reset();
+        RoutePacePreview.Reset();
+        LocalHeadway.Reset();
+        PassIntent.Reset();
+        PitMergeCourtesy.Reset();
         FollowingBrakeHold.Reset();
         GripPace.Reset();
         SurfaceDamagePace.Reset();
@@ -90,7 +194,19 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
             static_cast<double>(DeltaSeconds)))
     {
         Route.SuspendObservation();
+        FinishClearance.Reset();
+        VerifiedTurnHandoff.Reset();
+        RoadEdgeReentry.Reset();
+        OpponentEpoch.Reset();
+        RejoinPace.Suspend();
         RivalGateTrace.Reset();
+        GateReapproach.Reset();
+        BendLineStrategy.Reset();
+        PassReturn.Reset();
+        RoutePacePreview.Reset();
+        LocalHeadway.Reset();
+        PassIntent.Reset();
+        PitMergeCourtesy.Reset();
         FollowingBrakeHold.Reset();
         GripPace.Reset();
         SurfaceDamagePace.Reset();
@@ -111,7 +227,19 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         CurrentSessionRevision != LastQualifiedSessionRevision)
     {
         Route.SuspendObservation();
+        FinishClearance.Reset();
+        VerifiedTurnHandoff.Reset();
+        RoadEdgeReentry.Reset();
+        OpponentEpoch.Reset();
+        RejoinPace.Suspend();
         RivalGateTrace.Reset();
+        GateReapproach.Reset();
+        BendLineStrategy.Reset();
+        PassReturn.Reset();
+        RoutePacePreview.Reset();
+        LocalHeadway.Reset();
+        PassIntent.Reset();
+        PitMergeCourtesy.Reset();
         FollowingBrakeHold.Reset();
         GripPace.Reset();
         SurfaceDamagePace.Reset();
@@ -119,6 +247,15 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         StraightPassAssist.Reset();
         LastQualifiedSessionRevision = CurrentSessionRevision;
         bHasQualifiedSessionRevision = true;
+    }
+
+    // The completed route has no later gate or rival strategy tick.
+    // Optional neutral clearance is a separate, bounded physical path.
+    if (Route.IsFinished())
+    {
+        ApplyFinishClearance(DeltaSeconds, !Mode->GetRace().IsFinished());
+        Super::Tick(DeltaSeconds);
+        return;
     }
 
     const FVector Position = GetActorLocation();
@@ -131,7 +268,19 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         // An event configured with more gates than the original four-point
         // circuit must not steer the rival toward the invalid {0,0} fallback.
         Route.SuspendObservation();
+        FinishClearance.Reset();
+        VerifiedTurnHandoff.Reset();
+        RoadEdgeReentry.Reset();
+        OpponentEpoch.Reset();
+        RejoinPace.Suspend();
         RivalGateTrace.Reset();
+        GateReapproach.Reset();
+        BendLineStrategy.Reset();
+        PassReturn.Reset();
+        RoutePacePreview.Reset();
+        LocalHeadway.Reset();
+        PassIntent.Reset();
+        PitMergeCourtesy.Reset();
         FollowingBrakeHold.Reset();
         GripPace.Reset();
         SurfaceDamagePace.Reset();
@@ -152,29 +301,94 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
     const bool bVerifiedGateCrossed = RivalGateTrace.Sample(
         Next, 0, {{Position.X, Position.Y}, Position.Z},
         Velocity.X, Velocity.Y);
+    const ALatebrakeCarPawn* Player = Cast<ALatebrakeCarPawn>(
+        UGameplayStatics::GetPlayerPawn(this, 0));
+    const bool bPlayerReady = IsValid(Player) && Player->IsRacePhysicsReady();
+    // Player placement invalidates measured opponent history even when
+    // GameMode's race session revision is unchanged. Keep the qualified
+    // rival gate sample above and still apply fresh per-tick traffic brakes.
+    const bool bSimulationTraffic =
+        GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired;
+    const auto TrafficEpoch = OpponentEpoch.Observe({
+        bPlayerReady ? static_cast<uint64>(Player->GetUniqueID()) + 1 : 0,
+        bPlayerReady ? Player->GetTeleportRevision() : 0,
+        ++OpponentEpochSequence, static_cast<double>(DeltaSeconds),
+        bSimulationTraffic, bPlayerReady
+    });
+    if (TrafficEpoch.ResetTrafficMemory)
+    {
+        ResetOpponentTrafficMemory();
+    }
+    // The hold at this point reflects the already-applied command for the
+    // observation interval just ended, not the next interval's decision.
+    // An unavailable player also makes an automatic rejoin unqualified.
+    const bool bStallEvidenceBlockedByTraffic =
+        !bPlayerReady || FollowingBrakeHold.GetRemainingSeconds() > 0.0 ||
+        !TrafficEpoch.AllowOptionalTraffic;
+    const bool bSimulationRecovery =
+        GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired;
+    latebrake::SingleRivalRecoverySelection RecoveryLanding{};
+    if (bSimulationRecovery && bPlayerReady && !bStallEvidenceBlockedByTraffic &&
+        !bVerifiedGateCrossed &&
+        Route.MayRequestRecoveryOnNextFrame(static_cast<double>(DeltaSeconds)))
+    {
+        const ALatebrakeCarPawn* Human = Player;
+        const FVector HumanPosition = Human->GetActorLocation();
+        const FVector HumanVelocity = Human->GetVelocity();
+        const double HumanYaw = static_cast<double>(Human->GetActorRotation().Yaw);
+        RecoveryLanding = latebrake::SelectSingleRivalRecovery(Next, {
+            true, latebrake::HumanGridSlot,
+            static_cast<uint64>(Human->GetUniqueID()) + 1,
+            {{HumanPosition.X, HumanPosition.Y}, HumanYaw},
+            HumanVelocity.X, HumanVelocity.Y
+        });
+    }
+    // Gate credit still precedes all recovery work. This local permission
+    // only prevents creating a recovery attempt when no landing was proved
+    // clear in this tick. Arcade retains its original fixed pose behavior.
+    const bool bPermitRecoveryRequest = !bSimulationRecovery || RecoveryLanding.Safe();
     // The distance/speed still drive the existing stationary and
     // moving-without-approach recovery policies when no gate was crossed.
     const latebrake::RouteObservation Observation = Route.ObserveVerifiedGate(
         Distance, FlatSpeed, static_cast<double>(DeltaSeconds),
-        bVerifiedGateCrossed);
+        bVerifiedGateCrossed, bStallEvidenceBlockedByTraffic,
+        bPermitRecoveryRequest);
     if (Observation.Advanced)
     {
         // Never bridge a frame sample across two different gate planes.
         RivalGateTrace.Reset();
+        GateReapproach.Reset();
+        BendLineStrategy.Reset();
+        PassReturn.Reset();
+        RoutePacePreview.Reset();
+        LocalHeadway.Reset();
+        PassIntent.Reset();
+        PitMergeCourtesy.Reset();
         // Only the physical directional gate trace can trigger this call.
         Mode->ObserveRivalVerifiedGate();
+        VerifiedTurnHandoff.OnVerifiedGate(Next, Route.GetNextWaypoint());
     }
 
     if (Observation.NeedsRecovery)
     {
+        VerifiedTurnHandoff.Reset();
+        RoadEdgeReentry.Reset();
         RivalGateTrace.Reset();
+        GateReapproach.Reset();
+        BendLineStrategy.Reset();
+        PassReturn.Reset();
+        RoutePacePreview.Reset();
+        LocalHeadway.Reset();
+        PassIntent.Reset();
+        PitMergeCourtesy.Reset();
         FollowingBrakeHold.Reset();
         GripPace.Reset();
         SurfaceDamagePace.Reset();
         SpinThrottleGuard.Reset();
         StraightPassAssist.Reset();
         const int32 RecoveryIndex = Route.GetNextWaypoint();
-        const latebrake::CircuitPose Pose = latebrake::RivalRecovery(RecoveryIndex);
+        const latebrake::CircuitPose Pose = bSimulationRecovery
+            ? RecoveryLanding.Pose : latebrake::RivalRecovery(RecoveryIndex);
         // Record a recovery outcome only after the same verified engine
         // placement policy used by the local player's paid RECOVER runs.
         // A rejected/misplaced/unstable teleport is a failed ATTEMPT, not a
@@ -183,6 +397,8 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
             FVector(Pose.Position.X, Pose.Position.Y, 180.0),
             FRotator(0.0, Pose.HeadingDegrees, 0.0));
         const bool bReported = Route.ReportRecoveryResult(bRecovered);
+        RejoinPace.OnRecoveryResult(bReported && bRecovered &&
+            GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired);
         if (!bReported || !bRecovered)
         {
             UE_LOG(LogTemp, Warning,
@@ -197,13 +413,31 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
 
     if (Observation.Completed)
     {
+        VerifiedTurnHandoff.Reset();
+        RoadEdgeReentry.Reset();
+        RejoinPace.Reset();
         RivalGateTrace.Reset();
+        GateReapproach.Reset();
+        BendLineStrategy.Reset();
+        PassReturn.Reset();
+        RoutePacePreview.Reset();
+        LocalHeadway.Reset();
+        PassIntent.Reset();
+        PitMergeCourtesy.Reset();
         FollowingBrakeHold.Reset();
         GripPace.Reset();
         SurfaceDamagePace.Reset();
         SpinThrottleGuard.Reset();
         StraightPassAssist.Reset();
-        SetAutonomousControls(0.f, 0.f, true);
+        if (GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired)
+        {
+            FinishClearance.BeginAtVerifiedFinish(Next);
+            ApplyFinishClearance(DeltaSeconds, !Mode->GetRace().IsFinished());
+        }
+        else
+        {
+            SetAutonomousControls(0.f, 0.f, true);
+        }
         Super::Tick(DeltaSeconds);
         return;
     }
@@ -214,11 +448,74 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
     // can halt before crossing and never complete the real gated lap.
     const latebrake::CircuitPoint NextTarget =
         latebrake::RivalGateRunThroughPoint(Route.GetNextWaypoint());
-    latebrake::PilotCommand Command = latebrake::AnticipateRivalCorner(
-        latebrake::PlanRivalTurn(
+    const latebrake::RivalGateAim Reapproach = GateReapproach.Update(
+        Route.GetNextWaypoint(), {Position.X, Position.Y},
+        static_cast<double>(DeltaSeconds),
+        GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired);
+    const FVector PlayerPosition = bPlayerReady
+        ? Player->GetActorLocation() : FVector::ZeroVector;
+    const FVector PlayerVelocity = bPlayerReady
+        ? Player->GetVelocity() : FVector::ZeroVector;
+    // Returned aims affect steering only. Road and traffic authority still
+    // run below. Missed-gate reapproach suspends line choice entirely.
+    const bool bAllowOpponentTactics =
+        !Reapproach.Reapproaching && TrafficEpoch.AllowOptionalTraffic;
+    const auto TurnContact = GetGroundContactReadout();
+    const latebrake::RivalTurnHandoffDecision TurnHandoff = VerifiedTurnHandoff.Observe({
+        Route.GetNextWaypoint(),
+        {{Position.X, Position.Y}, FMath::RadiansToDegrees(Heading)},
+        {{PlayerPosition.X, PlayerPosition.Y}, bPlayerReady
+            ? static_cast<double>(Player->GetActorRotation().Yaw) : 0.0},
+        {Velocity.X, Velocity.Y}, {PlayerVelocity.X, PlayerVelocity.Y},
+        static_cast<double>(DeltaSeconds), TurnContact.QualifiedProbes,
+        GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired,
+        TurnContact.Live && GetSurfaceTraction().HasValidSample() &&
+            !GetSurfaceTraction().IsOffPavement(),
+        bAllowOpponentTactics && bPlayerReady
+    });
+    if (!bAllowOpponentTactics)
+    {
+        BendLineStrategy.Reset();
+        PassReturn.Reset();
+        RoutePacePreview.Reset();
+        LocalHeadway.Reset();
+        PassIntent.Reset();
+        PitMergeCourtesy.Reset();
+    }
+    const latebrake::BendLineAim StrategyAim = !bAllowOpponentTactics ||
+        TurnHandoff.OwnsTransition()
+        ? latebrake::BendLineAim{}
+        : BendLineStrategy.Update({
+            Route.GetNextWaypoint(),
+            {{Position.X, Position.Y}, FMath::RadiansToDegrees(Heading)},
+            {PlayerPosition.X, PlayerPosition.Y},
+            {Velocity.X, Velocity.Y}, {PlayerVelocity.X, PlayerVelocity.Y},
+            static_cast<double>(DeltaSeconds),
+            GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired,
+            IsRacePhysicsReady(), bPlayerReady});
+    const latebrake::CircuitPoint PlannedTarget =
+        Reapproach.Reapproaching ? Reapproach.Target : NextTarget;
+    auto RouteCommand = latebrake::PlanRivalTurn(
+        Position.X, Position.Y, Heading, FlatSpeed,
+        PlannedTarget.X, PlannedTarget.Y, 440.0, false);
+    // A shorter aiming lookahead must never masquerade as a shorter route
+    // for the existing longitudinal planner's own braking-distance terms.
+    if (StrategyAim.GivesGuidance() && !RouteCommand.Brake && !RouteCommand.Arrived)
+    {
+        const auto LineSteering = latebrake::PlanRivalTurn(
             Position.X, Position.Y, Heading, FlatSpeed,
-            NextTarget.X, NextTarget.Y, 440.0, false),
-        Route.GetNextWaypoint(), {Position.X, Position.Y}, FlatSpeed);
+            StrategyAim.Target.X, StrategyAim.Target.Y, 440.0, false);
+        RouteCommand.Steering = LineSteering.Steering;
+    }
+    else if (TurnHandoff.UsesAim() && !RouteCommand.Brake && !RouteCommand.Arrived)
+    {
+        const auto ExitSteering = latebrake::PlanRivalTurn(
+            Position.X, Position.Y, Heading, FlatSpeed,
+            TurnHandoff.Aim.X, TurnHandoff.Aim.Y, 440.0, false);
+        RouteCommand.Steering = ExitSteering.Steering;
+    }
+    latebrake::PilotCommand Command = latebrake::AnticipateRivalCorner(
+        RouteCommand, Route.GetNextWaypoint(), {Position.X, Position.Y}, FlatSpeed);
 
     // The original anticipator uses a fixed approach window; the newly
     // bounded physical brake forces need an earlier, distance-based forecast.
@@ -250,6 +547,36 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
     Command = latebrake::ApplyRivalDifficulty(
         Command, Mode->GetActiveRivalDifficulty(), FlatSpeed,
         IsRacePhysicsReady());
+
+    if (TurnHandoff.OwnsTransition() && !Command.Brake && !Command.Arrived)
+    {
+        Command.Throttle = std::min(Command.Throttle, TurnHandoff.ThrottleCeiling);
+    }
+
+    // The fixed starter-route preview can only further reduce propulsion
+    // after Expert difficulty has applied, and only uses real conditioned
+    // brake/grip observations already qualified by the corner forecast.
+    if (!Reapproach.Reapproaching)
+    {
+        const auto PaceStraight =
+            latebrake::DescribeFleetIncomingStraight(Route.GetNextWaypoint());
+        const double ForwardSpeed = Velocity.X * PaceStraight.Forward.X +
+            Velocity.Y * PaceStraight.Forward.Y;
+        const double LateralGrip = std::min(1.0,
+            (GetSurfaceTraction().IsOffPavement()
+                ? latebrake::ArcadeSurfaceTraction::OffPavementGripMultiplier
+                : 1.0) *
+            GetTireCondition().GripMultiplier() *
+            GetCollisionDamage().LateralGripMultiplier());
+        Command = RoutePacePreview.Apply(Command, {
+            Route.GetNextWaypoint(),
+            {{Position.X, Position.Y}, FMath::RadiansToDegrees(Heading)},
+            ForwardSpeed, FlatSpeed, static_cast<double>(DeltaSeconds),
+            BrakeForecast.SafeDecelerationCmPerSecondSquared, LateralGrip,
+            GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired,
+            BrakeForecast.Valid && bCornerPhysicsQualified && IsRacePhysicsReady()
+        }).Command;
+    }
 
     // Rival pace adapts to previous-tick real chassis slip, last valid
     // grip condition and current steering demand. It may only throttle
@@ -295,19 +622,18 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
     // permits a limited passing lane steering target; otherwise preserve
     // the real route's steering and use the existing emergency following
     // and corner-brake systems. No passing command can award a checkpoint.
-    const ALatebrakeCarPawn* Player = Cast<ALatebrakeCarPawn>(
-        UGameplayStatics::GetPlayerPawn(this, 0));
-    const bool bPlayerReady = IsValid(Player) && Player->IsRacePhysicsReady();
-    const FVector PlayerPosition = bPlayerReady
-        ? Player->GetActorLocation() : FVector::ZeroVector;
-    const FVector PlayerVelocity = bPlayerReady
-        ? Player->GetVelocity() : FVector::ZeroVector;
     // A genuine physical single-rival passing decision uses the actual
     // licensed-engine positions/speeds, not a scripted opponent phantom.
     // Passing only changes bounded STEERING on a paved, away-from-corners
     // straight. The independent traffic-brake guard still runs afterward.
-    const latebrake::RivalPassOutput Passing =
-        StraightPassAssist.Apply(Command, {
+    if (Reapproach.Reapproaching)
+    {
+        Command = latebrake::RivalGateReapproach::LimitReturnPace(
+            Command, FlatSpeed);
+        StraightPassAssist.AbortUntilGateChange();
+        PassReturn.Cancel();
+    }
+    const latebrake::RivalPassSample PassSample{
             static_cast<double>(DeltaSeconds),
             Route.GetNextWaypoint(),
             {Position.X, Position.Y},
@@ -319,13 +645,59 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
                 GetTireCondition().HasValidSample() &&
                 GetCollisionDamage().HasEligibleFrame(),
             GetSurfaceTraction().HasValidSample() &&
-                !GetSurfaceTraction().IsOffPavement()});
+                !GetSurfaceTraction().IsOffPavement()};
+    // The two optional traffic strategies consume the same pose/velocity
+    // evidence and local actor epoch. Neither reads a hidden player input.
+    const uint64 LeaderActor = bPlayerReady
+        ? static_cast<uint64>(Player->GetUniqueID()) + 1 : 0;
+    const double LeaderYaw = bPlayerReady
+        ? static_cast<double>(Player->GetActorRotation().Yaw) : 0.0;
+    latebrake::RivalLocalHeadwaySample LocalTrafficSnapshot{
+        Route.GetNextWaypoint(),
+        {{Position.X, Position.Y}, FMath::RadiansToDegrees(Heading)},
+        {{PlayerPosition.X, PlayerPosition.Y}, LeaderYaw},
+        {Velocity.X, Velocity.Y}, {PlayerVelocity.X, PlayerVelocity.Y},
+        static_cast<double>(DeltaSeconds),
+        BrakeForecast.SafeDecelerationCmPerSecondSquared,
+        LeaderActor, ++HeadwayObservationSequence,
+        GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired,
+        bPlayerReady && bCornerPhysicsQualified && BrakeForecast.Valid,
+        false
+    };
+    const bool bCommittedPass = StraightPassAssist.IsActive();
+    const latebrake::RivalPassOutput ProposedPass = !bAllowOpponentTactics
+        ? latebrake::RivalPassOutput{Command, false, 0.0}
+        : StraightPassAssist.Apply(Command, PassSample);
+    const latebrake::RivalPassIntentDecision Intent =
+        !bAllowOpponentTactics
+            ? latebrake::RivalPassIntentDecision{ProposedPass}
+            : PassIntent.Apply(Command, ProposedPass, LocalTrafficSnapshot, bCommittedPass);
+    if (Intent.Disposition == latebrake::PassIntentDisposition::Veto ||
+        Intent.Disposition == latebrake::PassIntentDisposition::Abort)
+    {
+        StraightPassAssist.AbortUntilGateChange();
+        PassReturn.Cancel();
+    }
+    const latebrake::RivalPassOutput LegacyPassing = Intent.Output;
+    const latebrake::RivalPassOutput Passing = !bAllowOpponentTactics
+        ? LegacyPassing
+        : PassReturn.Apply(Command, LegacyPassing, {PassSample,
+            GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired}).Output;
     const latebrake::PilotCommand SafePassCommand = Passing.Command;
+    LocalTrafficSnapshot.Passing = Passing.Passing;
+    const latebrake::PilotCommand FollowingPacedCommand = !bAllowOpponentTactics
+        ? SafePassCommand
+        : LocalHeadway.Apply(SafePassCommand, LocalTrafficSnapshot).Command;
+    // Only measured egress from the authored pit bay can add this throttle
+    // ceiling. No pit service command or player/rival route change is issued.
+    const latebrake::PilotCommand HeadwayCommand = !bAllowOpponentTactics
+        ? FollowingPacedCommand
+        : PitMergeCourtesy.Apply(FollowingPacedCommand, LocalTrafficSnapshot).Command;
     // Reuse the previous qualified physical grip/heat braking forecast.
     // The lane policy fails closed if this becomes invalid or unavailable;
     // it must not assume perfect dry-road braking after a damaged chassis.
     const latebrake::PilotCommand TrafficCommand =
-        latebrake::YieldRivalToPlayer(SafePassCommand, {
+        latebrake::YieldRivalToPlayer(HeadwayCommand, {
             Position.X, Position.Y, Heading, FlatSpeed,
             PlayerPosition.X, PlayerPosition.Y,
             PlayerVelocity.X, PlayerVelocity.Y, bPlayerReady,
@@ -353,8 +725,18 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         // Keep this gate blocked until verified route progression; pause,
         // restart and recovery paths still call the full Reset().
         StraightPassAssist.AbortUntilGateChange();
+        PassReturn.Cancel();
     }
-    const latebrake::PilotCommand FollowingCommand = PassResolution.Command;
+    // Only real accepted support probes and a known off-pavement sample
+    // qualify a shallow authored-shoulder return. Existing traffic brake
+    // and passing authority take priority; yaw and spin remain downstream.
+    const auto ReentrySupport = GetGroundContactReadout();
+    const latebrake::PilotCommand FollowingCommand = RoadEdgeReentry.Apply(
+        PassResolution.Command,
+        {LocalTrafficSnapshot, ReentrySupport.QualifiedProbes, ReentrySupport.Live,
+         GetSurfaceTraction().HasValidSample(), GetSurfaceTraction().IsOffPavement(),
+         bAllowOpponentTactics && !PassResolution.AbortPassing}
+    ).Command;
 
     // Read real Chaos angular velocity AFTER all route, corner, road,
     // collision and traffic decisions. Reduce same-direction steering
@@ -372,13 +754,16 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
     // Apply a final, bounded propulsion-only spin guard using actual
     // Chaos angular velocity and chassis lateral motion. Never steer,
     // brake, award laps or bypass existing route/traffic authority.
-    const latebrake::PilotCommand SafeSpinCommand =
+    const latebrake::PilotCommand SpinLimitedCommand =
         SpinThrottleGuard.Apply(SafeTrafficCommand, {
             static_cast<double>(DeltaSeconds), FlatSpeed,
             static_cast<double>(FVector::DotProduct(
                 Velocity, GetActorRightVector())),
             static_cast<double>(ActualAngularVelocity.Z), true
         });
+    const latebrake::PilotCommand SafeSpinCommand = RejoinPace.Apply(
+        SpinLimitedCommand, static_cast<double>(DeltaSeconds),
+        GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired);
     SetAutonomousControls(static_cast<float>(SafeSpinCommand.Throttle),
                           static_cast<float>(SafeSpinCommand.Steering),
                           SafeSpinCommand.Brake);

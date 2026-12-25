@@ -78,6 +78,20 @@ public:
         ResetApproachWindow();
     }
 
+    // The live caller can keep expensive projected occupancy out of
+    // normal ticks. This is a conservative lookahead, not an attempt:
+    // a verified gate, real approach, or traffic can still cancel it.
+    bool MayRequestRecoveryOnNextFrame(double deltaSeconds) const noexcept
+    {
+        if (RecoveryPending || IsFinished() || Recoveries >= MaxRecoveries ||
+            !HasQualifiedFrameTime(deltaSeconds))
+        {
+            return false;
+        }
+        return StationarySeconds + deltaSeconds >= 8.0 - 1.0e-9 ||
+            NoApproachSeconds + deltaSeconds >= NoApproachRecoverSeconds - 1.0e-9;
+    }
+
     // Legacy distance-only route telemetry is retained for portable
     // consumers. The real physical rival must use ObserveVerifiedGate
     // below: mere proximity is never proof of a forward checkpoint pass.
@@ -85,21 +99,25 @@ public:
                              double deltaSeconds) noexcept
     {
         return ObserveCore(distanceCm, speedCmPerSecond, deltaSeconds,
-                           false, false);
+                           false, false, false, true);
     }
 
     RouteObservation ObserveVerifiedGate(
         double distanceCm, double speedCmPerSecond,
-        double deltaSeconds, bool forwardPlaneCrossed) noexcept
+        double deltaSeconds, bool forwardPlaneCrossed,
+        bool observationBlockedByTraffic = false,
+        bool permitsRecoveryRequest = true) noexcept
     {
         return ObserveCore(distanceCm, speedCmPerSecond, deltaSeconds,
-                           true, forwardPlaneCrossed);
+                           true, forwardPlaneCrossed, observationBlockedByTraffic,
+                           permitsRecoveryRequest);
     }
 
 private:
     RouteObservation ObserveCore(
         double distanceCm, double speedCmPerSecond, double deltaSeconds,
-        bool requiresPlaneCrossing, bool forwardPlaneCrossed) noexcept
+        bool requiresPlaneCrossing, bool forwardPlaneCrossed,
+        bool observationBlockedByTraffic, bool permitsRecoveryRequest) noexcept
     {
         // Until the engine has reported the outcome, a pending recovery
         // cannot silently advance a waypoint or trigger another attempt.
@@ -142,6 +160,15 @@ private:
                 ++CompletedLaps;
             }
             return {true, false, IsFinished()};
+        }
+
+        // Courtesy braking or unavailable player observation is not proof
+        // of a stuck car. Require a fresh consecutive stall window after
+        // traffic clears; never delay a gate already verified above.
+        if (requiresPlaneCrossing && observationBlockedByTraffic)
+        {
+            SuspendObservation();
+            return {};
         }
 
         bool noApproachStall = false;
@@ -204,6 +231,13 @@ private:
         {
             StationarySeconds = 0.0;
             ResetApproachWindow();
+            // An unavailable or occupied landing is not an engine
+            // attempt. Do not allocate a budget slot or a pending result;
+            // require another fresh observation window before retry.
+            if (!permitsRecoveryRequest)
+            {
+                return {};
+            }
             // The telemetry counter and the actual teleport request must
             // never diverge. Once the finite budget is exhausted the rival
             // remains stopped instead of receiving free untracked recoveries.

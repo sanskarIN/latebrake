@@ -1,4 +1,5 @@
 #include "Vehicles/LateralGripBudget.h"
+#include "Vehicles/TransientLateralGrip.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -182,6 +183,155 @@ int main()
         if (side < 0.0) Require(q.RightForce >= 0.0,
             "leftward slip never receives leftward fake propulsion");
     }
+
+    // The optional response consumes the already admitted force. Use a
+    // fixed capped demand as a control so timestep changes exercise only
+    // the transient, not a changing chassis or the steady solver itself.
+    auto request = [&](double dt = 1.0/60.0, double speed = 2400.0,
+                       double slip = 1800.0, double friction = 1.0,
+                       double brake = 0.0, bool handbrake = false)
+    {
+        return TransientLateralGripSample{
+            dt, speed, slip, sample(slip, 8.5, friction, brake,
+                                    false, handbrake, dt),
+            true, true, handbrake};
+    };
+
+    const auto firstFrame = request();
+    TransientLateralGrip response;
+    const auto initial = response.Observe(firstFrame);
+    const double lambda = 2400.0 / LateralRelaxationLengthCm;
+    const double targetForce = firstFrame.SteadyGrip.RightForce;
+    const double h = lambda * firstFrame.DeltaSeconds;
+    const double ratio = 1.0 - (1.0 - std::exp(-h)) / h;
+    Require(initial.Valid && initial.RelaxationApplied &&
+            Near(initial.RightForce, targetForce * ratio, 1.0e-8),
+            "first qualified frame follows the analytical mean ramp");
+    double previous = std::abs(initial.RightForce);
+    for (int i = 0; i < 45; ++i)
+    {
+        const double magnitude = std::abs(response.Observe(firstFrame).RightForce);
+        Require(magnitude >= previous - 1.0e-8 && magnitude <= std::abs(targetForce),
+                "steady transient approaches but never exceeds existing demand");
+        previous = magnitude;
+    }
+    Require(Near(previous, std::abs(targetForce), 1.0),
+            "response reaches the previous sustained-slip force");
+
+    const double duration = 0.4;
+    const double analyticalImpulse = targetForce *
+        (duration - (1.0 - std::exp(-lambda * duration)) / lambda);
+    for (const int hz : {60, 120, 240})
+    {
+        TransientLateralGrip rateTest;
+        double impulse = 0.0;
+        const double dt = 1.0 / hz;
+        for (int i = 0; i < hz * duration; ++i)
+        {
+            const auto frame = rateTest.Observe(request(dt));
+            Require(frame.Valid && frame.RelaxationApplied,
+                    "each fixed-demand frame was admitted at tested cadence");
+            impulse += frame.RightForce * dt;
+        }
+        Require(Near(impulse, analyticalImpulse, 1.0e-8),
+                "60/120/240 Hz integrate the same fixed-demand transient");
+    }
+
+    // Quadrature with velocity-dependent distance is only exact between
+    // events for a fixed measured demand. Rebase a strong reduction, then
+    // require the return to strong grip to rebuild from the lower state.
+    const auto wetBrake = request(1.0/60.0, 2400.0, 1800.0, .53, 550.0);
+    const auto restricted = response.Observe(wetBrake);
+    Require(restricted.Valid &&
+            Near(restricted.RightForce, wetBrake.SteadyGrip.RightForce, 1.0e-8) &&
+            std::abs(restricted.RightForce) < previous,
+            "current wet/braking cap takes effect without stored-force overshoot");
+    const auto restored = response.Observe(firstFrame);
+    Require(std::abs(restored.RightForce) < 0.8 * std::abs(targetForce),
+            "old high-grip surplus is not reused after grip returns");
+
+    const auto negativeSlip = request(1.0/60.0, 2400.0, -1800.0);
+    auto restart = response.Observe(negativeSlip);
+    Require(restart.Valid && Near(restart.RightForce, -initial.RightForce, 1.0e-8),
+            "slip reversal resets memory and still opposes the new slip");
+    for (int i = 0; i < 30; ++i)
+        (void)response.Observe(negativeSlip);
+    const auto reverseGear = request(1.0/60.0, -2400.0, -1800.0);
+    restart = response.Observe(reverseGear);
+    Require(restart.Valid && Near(restart.RightForce, -initial.RightForce, 1.0e-8),
+            "travel-direction reversal resets instead of reusing stored magnitude");
+
+    const auto lowSpeed = request(1.0/60.0, 300.0, 15.0);
+    const auto low = response.Observe(lowSpeed);
+    Require(low.Valid && !low.RelaxationApplied &&
+            low.RightForce == lowSpeed.SteadyGrip.RightForce,
+            "maneuvering below the threshold retains previous damping exactly");
+    const auto nearThreshold = request(1.0/60.0, 450.001, 15.0);
+    const auto blended = response.Observe(nearThreshold);
+    Require(blended.Valid && blended.RelaxationApplied &&
+            Near(blended.RightForce, nearThreshold.SteadyGrip.RightForce, 1.0e-6),
+            "walking-speed threshold does not introduce a step in force");
+    const auto handbrake = request(1.0/60.0, 2400.0, 1800.0, 1.0, 0.0, true);
+    const auto slide = response.Observe(handbrake);
+    Require(slide.Valid && !slide.RelaxationApplied &&
+            slide.RightForce == handbrake.SteadyGrip.RightForce,
+            "handbrake retains existing slide dynamics");
+
+    auto air = firstFrame;
+    air.HasDriveContact = false;
+    for (int i = 0; i < 20; ++i)
+        (void)response.Observe(firstFrame);
+    const auto noContact = response.Observe(air);
+    Require(noContact.Valid && noContact.RightForce == 0.0,
+            "no contact emits no auxiliary force");
+    Require(Near(response.Observe(firstFrame).RightForce, initial.RightForce, 1.0e-8),
+            "recontact starts from zero transient memory");
+    auto invalid = firstFrame;
+    invalid.DeltaSeconds = 0.11;
+    Require(!response.Observe(invalid).Valid,
+            "a hitch cannot advance the grip state");
+    Require(Near(response.Observe(firstFrame).RightForce, initial.RightForce, 1.0e-8),
+            "first valid frame after hitch is a fresh transient");
+    invalid = firstFrame;
+    invalid.ForwardCmPerSecond = nonfinite;
+    Require(!response.Observe(invalid).Valid, "nonfinite longitudinal sample is invalid");
+    invalid = firstFrame;
+    invalid.SteadyGrip.RightForce *= -1.0;
+    Require(!response.Observe(invalid).Valid, "same-direction force is rejected");
+    invalid = firstFrame;
+    invalid.SteadyGrip.RightForce = nonfinite;
+    Require(!response.Observe(invalid).Valid, "nonfinite force cannot reach the chassis");
+
+    auto arcade = firstFrame;
+    arcade.SimulationInspired = false;
+    const auto bypass = response.Observe(arcade);
+    Require(bypass.Valid && !bypass.RelaxationApplied &&
+            bypass.RightForce == firstFrame.SteadyGrip.RightForce,
+            "Arcade has exactly its legacy force target");
+    const auto tiny = response.Observe(request(1.0e-18));
+    Require(tiny.Valid && tiny.RelaxationApplied && tiny.RightForce < 0.0 &&
+            std::abs(tiny.RightForce) < 1.0e-8,
+            "tiny initial response is nonzero without cancellation");
+    response.Suspend();
+
+    for (int i = 1; i <= 480; ++i)
+    {
+        const double dt = 1.0 / (60.0 * (1 + i % 4));
+        const double forward = (i % 2 ? -1.0 : 1.0) * (550.0 + 10.0*i);
+        const double slip = -550.0 + (i % 111)*10.0;
+        const double grip = .7 + (i % 6)*.07;
+        const double braking = (i % 15)*65.0;
+        const auto frame = request(dt, forward, slip, grip, braking);
+        const auto out = response.Observe(frame);
+        Require(out.Valid && std::isfinite(out.RightForce),
+                "variable trajectory remains finite and admitted");
+        Require(out.RightForce * slip <= 0.0 &&
+                std::abs(out.RightForce) <= std::abs(frame.SteadyGrip.RightForce),
+                "transient cannot add lateral energy or breach the current budget");
+        Require(std::abs(out.RightForce) * dt / 1100.0 <= 0.8 * std::abs(slip) + 1.0e-10,
+                "transient inherits the entry solver's anti-reversal cap");
+    }
+
     std::cout << "Lateral friction-circle budget validated; 2400 partition cases, "
               << "maximum terminal slip error " << maximumPartitionError << " cm/s.\n";
     return EXIT_SUCCESS;

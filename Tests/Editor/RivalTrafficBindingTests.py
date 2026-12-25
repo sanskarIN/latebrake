@@ -27,7 +27,7 @@ class RivalTrafficBindingTests(unittest.TestCase):
             "IsValid(Player) && Player->IsRacePhysicsReady()",
             "Player->GetActorLocation()",
             "Player->GetVelocity()",
-            "YieldRivalToPlayer(SafePassCommand, {",
+            "YieldRivalToPlayer(HeadwayCommand, {",
             "Position.X, Position.Y, Heading, FlatSpeed",
             "PlayerVelocity.X, PlayerVelocity.Y, bPlayerReady",
             "TrafficCommand.Brake",
@@ -44,11 +44,13 @@ class RivalTrafficBindingTests(unittest.TestCase):
     def test_braking_authority_is_shared_with_real_corner_forecast(self):
         forecast = self.source.index(
             "const latebrake::RivalCornerBrakeResult BrakeForecast =")
-        passed = self.source.index(
-            "BrakeForecast.SafeDecelerationCmPerSecondSquared")
+        preview = self.source.index("RoutePacePreview.Apply(Command, {", forecast)
         traffic = self.source.index(
-            "latebrake::YieldRivalToPlayer(SafePassCommand, {")
-        self.assertLess(forecast, traffic)
+            "latebrake::YieldRivalToPlayer(HeadwayCommand, {", preview)
+        passed = self.source.index(
+            "BrakeForecast.SafeDecelerationCmPerSecondSquared", traffic)
+        self.assertLess(forecast, preview)
+        self.assertLess(preview, traffic)
         self.assertLess(traffic, passed)
         self.assertIn("!std::isfinite(sample.QualifiedBrakeDecelerationCmPerSecondSquared)", self.policy)
         self.assertIn("sample.QualifiedBrakeDecelerationCmPerSecondSquared < 1.0", self.policy)
@@ -59,7 +61,7 @@ class RivalTrafficBindingTests(unittest.TestCase):
     def test_measured_sideways_merge_anticipation_is_bounded(self):
         # Pure C++20 policy only: this does not emulate real Chaos traffic.
         # Sideways motion must be read from both existing WORLD velocity
-        # vectors and projected at the physical rear-contact time, never
+        # vectors and projected over the physical rear-contact window, never
         # from a guessed steering axis, future waypoint, or player input.
         for marker in (
             "const double signedLateralDistance =",
@@ -67,10 +69,12 @@ class RivalTrafficBindingTests(unittest.TestCase):
             "sample.PlayerWorldVelocityY - sample.RivalWorldVelocityY",
             "sample.PlayerWorldVelocityX - sample.RivalWorldVelocityX",
             "LaneEntryHorizonSeconds = 1.25",
-            "MinimumLaneEntryLookaheadSeconds = 0.10",
-            "const double timeToForwardContact =",
-            "predictedLateral = signedLateralDistance +",
-            "predictedLaneEntry = std::isfinite(predictedLateral)",
+            "const double riskStart = std::max(0.0,",
+            "const double riskEnd = std::min(LaneEntryHorizonSeconds,",
+            "riskStart <= riskEnd",
+            "relativeLateralSpeed, riskStart, signedLateralDistance",
+            "relativeLateralSpeed, riskEnd, signedLateralDistance",
+            "predictedLaneEntry = std::isfinite(firstSide)",
             "const bool laneConflict =",
             "!laneConflict ||",
         ):

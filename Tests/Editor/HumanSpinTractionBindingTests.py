@@ -30,9 +30,9 @@ class HumanSpinTractionBindingTests(unittest.TestCase):
             "const FVector Velocity = Chassis->GetPhysicsLinearVelocity();",
             "if (!FMath::IsFinite(Speed)",
             "SurfaceTraction.Observe({",
+            "GetPhysicsAngularVelocityInRadians()",
             "StabilizeCornerThrottle(",
             "const bool bHumanDriver = IsLocallyControlled()",
-            "GetPhysicsAngularVelocityInRadians()",
             "ModerateHumanSpinThrottle(",
             "NitroBoost.Step(",
             "AllocateArcadeBoost(",
@@ -41,6 +41,7 @@ class HumanSpinTractionBindingTests(unittest.TestCase):
         )
         indices = [tick.index(token) for token in tokens]
         self.assertEqual(indices, sorted(indices))
+        self.assertEqual(tick.count("GetPhysicsAngularVelocityInRadians()"), 1)
         self.assertEqual(tick.count("ModerateHumanSpinThrottle("), 1)
         self.assertIn('#include "Vehicles/HumanSpinTractionControl.h"', self.pawn)
         self.assertIn("CornerThrottle, static_cast<double>(LongitudinalSpeed)", tick)

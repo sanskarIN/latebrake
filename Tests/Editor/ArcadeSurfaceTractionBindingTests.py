@@ -32,16 +32,19 @@ class ArcadeSurfaceTractionBindingTests(unittest.TestCase):
             "if (!Surface.Valid)",
             "NeutralizeMotionWhenDrivingBlocked();",
             "TireCondition.Observe({",
+            "TireGripForces = TireCondition.GripMultiplier();",
             "latebrake::CalculateLateralGripForce({",
-            "TireCondition.GripMultiplier() *\n                Surface.LateralGripMultiplier *",
+            "TireGripForces *\n                Surface.LateralGripMultiplier *",
             "if (!LateralForce.Valid)",
             "Chassis->AddForce(Right *",
             "static_cast<float>(LateralForce.RightForce)",
         )
         self.assertTrue(all(marker in tick for marker in markers))
-        positions = [tick.index(x) if x != "NeutralizeMotionWhenDrivingBlocked();"
-                     else tick.index(x, tick.index("if (!Surface.Valid)"))
-                     for x in markers]
+        anchors = {
+            "NeutralizeMotionWhenDrivingBlocked();": tick.index("if (!Surface.Valid)"),
+            markers[10]: tick.index("latebrake::CalculateLateralGripForce({"),
+        }
+        positions = [tick.index(marker, anchors.get(marker, 0)) for marker in markers]
         self.assertEqual(positions, sorted(positions))
 
     def test_normal_motor_and_both_bonuses_use_same_surface_scale(self):

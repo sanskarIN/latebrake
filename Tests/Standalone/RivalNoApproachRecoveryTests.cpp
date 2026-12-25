@@ -1,4 +1,6 @@
 #include "AI/RivalRouteProgress.h"
+#include "AI/RivalRejoinPace.h"
+#include "AI/SingleRivalRecoverySelection.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -286,5 +288,168 @@ int main()
           "200000 moving-but-stranded samples conserve the recovery budget");
 
     std::cout << "RivalNoApproachRecovery: 400000 stress samples passed (no Unreal)\n";
+    // A genuine commanded traffic hold is not a stalled chassis; both
+    // legacy recovery clocks must restart when the observation is qualified.
+    for (const double speed : {0.0, 900.0})
+    {
+        latebrake::RivalRouteProgress held(4, 3);
+        for (int frame = 0; frame < 79; ++frame)
+        {
+            Check(!held.ObserveVerifiedGate(8000.0, speed, 0.1, false)
+                         .NeedsRecovery,
+                    "first 7.9 seconds cannot request recovery");
+        }
+        for (int frame = 0; frame < 160; ++frame)
+        {
+            const auto deferred = held.ObserveVerifiedGate(
+                8000.0, speed, 0.1, false, true);
+            Check(!deferred.NeedsRecovery && !deferred.Advanced &&
+                    held.NoApproachObservationSeconds() == 0.0 &&
+                    held.GetRecoveryCount() == 0,
+                    "traffic hold never grants gates or consumes recovery budget");
+        }
+        for (int frame = 0; frame < 79; ++frame)
+        {
+            Check(!held.ObserveVerifiedGate(8000.0, speed, 0.1, false)
+                         .NeedsRecovery,
+                    "stale pre-hold stall time cannot carry into rejoin");
+        }
+        Check(held.ObserveVerifiedGate(8000.0, speed, 0.1, false)
+                    .NeedsRecovery &&
+                held.GetRecoveryCount() == 1,
+                "once genuinely stalled again, existing recovery still works");
+    }
+    latebrake::RivalRouteProgress crossing(4, 3);
+    const auto gateInTraffic = crossing.ObserveVerifiedGate(
+        50.0, 400.0, 0.1, true, true);
+    Check(gateInTraffic.Advanced && !gateInTraffic.NeedsRecovery &&
+            crossing.GetNextWaypoint() == 1,
+            "a verified physical crossing is never lost to traffic deferral");
+    latebrake::RivalRejoinPace rejoin;
+    const latebrake::PilotCommand demand{1.0, -0.25, false, false};
+    rejoin.OnRecoveryResult(false);
+    Check(!rejoin.IsActive() && rejoin.Apply(demand, 0.1, true).Throttle == 1.0,
+          "a failed recovery must not arm the rejoin throttle cap");
+    rejoin.OnRecoveryResult(true);
+    double previousThrottle = 0.0;
+    for (int frame = 0; frame < 8; ++frame)
+    {
+        const auto out = rejoin.Apply(demand, 0.1, true);
+        const double expected = 0.32 + 0.68 * (frame / 8.0);
+        Check(std::abs(out.Throttle - expected) < 1.0e-9 &&
+              out.Throttle > previousThrottle && !out.Brake && !out.Arrived &&
+              out.Steering == demand.Steering,
+              "verified Simulation rejoin ramps throttle over powered frames only");
+        previousThrottle = out.Throttle;
+    }
+    Check(!rejoin.IsActive() && rejoin.Apply(demand, 0.1, true).Throttle == 1.0,
+          "the cap expires after 0.8 seconds, without permanent pace loss");
+
+    rejoin.OnRecoveryResult(true);
+    rejoin.Apply(demand, 0.1, true);
+    const latebrake::PilotCommand braking{0.0, 0.6, true, false};
+    for (int frame = 0; frame < 20; ++frame)
+    {
+        const auto out = rejoin.Apply(braking, 0.1, true);
+        Check(out.Brake && out.Throttle == 0.0 && out.Steering == braking.Steering,
+              "the ramp never overrides existing traffic or corner brakes");
+    }
+    Check(rejoin.Apply(demand, 0.1, true).Throttle == 0.32,
+          "braking must not pre-spend a later rejoin ramp");
+    rejoin.Suspend();
+    const auto corrupt = rejoin.Apply(demand,
+        std::numeric_limits<double>::quiet_NaN(), true);
+    Check(corrupt.Brake && corrupt.Throttle == 0.0 &&
+          rejoin.Apply(demand, 0.1, true).Throttle == 0.32,
+          "invalid time brakes and preserves a fresh conservative ramp");
+    const latebrake::PilotCommand lowDemand{0.20, 0.3, false, false};
+    Check(rejoin.Apply(lowDemand, 0.1, true).Throttle == 0.20,
+          "rejoin never increases an upstream throttle limit");
+    Check(rejoin.Apply(demand, 0.1, false).Throttle == demand.Throttle &&
+          !rejoin.IsActive(), "Arcade ignores and clears the rejoin cap");
+    rejoin.OnRecoveryResult(true);
+    rejoin.Reset();
+    Check(!rejoin.IsActive() &&
+          rejoin.Apply(demand, 0.1, true).Throttle == 1.0,
+          "a new race must not inherit post-placement pace state");
+
+    // Use the existing geometric selector with actual world-domain points,
+    // then replay what the Simulation actor passes to the attempt ledger.
+    using latebrake::RecoveryObstacle;
+    using latebrake::SingleRivalRecoveryStatus;
+    const auto preferred = latebrake::RivalRecovery(0);
+    const RecoveryObstacle distantHuman{
+        true, latebrake::HumanGridSlot, 1,
+        {latebrake::CircuitGate(2), 180.0}, 0.0, 0.0};
+    const auto clearLanding = latebrake::SelectSingleRivalRecovery(0, distantHuman);
+    Check(clearLanding.Safe() &&
+          clearLanding.Status == SingleRivalRecoveryStatus::PrimaryClear &&
+          clearLanding.Pose.Position.X == preferred.Position.X &&
+          clearLanding.Pose.Position.Y == preferred.Position.Y,
+          "clear measured player approach preserves the canonical landing pose");
+    auto occupiedPrimary = distantHuman;
+    occupiedPrimary.Pose = preferred;
+    const auto offsetLanding = latebrake::SelectSingleRivalRecovery(0, occupiedPrimary);
+    Check(offsetLanding.Safe() &&
+          offsetLanding.Status == SingleRivalRecoveryStatus::LateralClear &&
+          offsetLanding.Pose.Position.X == preferred.Position.X &&
+          offsetLanding.Pose.Position.Y != preferred.Position.Y &&
+          offsetLanding.Pose.HeadingDegrees == preferred.HeadingDegrees,
+          "a blocked primary may only move laterally at the same route station");
+    auto crossingHuman = occupiedPrimary;
+    crossingHuman.VelocityY = -2200.0;
+    const auto blockedLanding = latebrake::SelectSingleRivalRecovery(0, crossingHuman);
+    Check(!blockedLanding.Safe() &&
+          blockedLanding.Status == SingleRivalRecoveryStatus::AllCandidatesBlocked,
+          "swept player motion blocks each otherwise paved recovery candidate");
+    const auto unknownLanding = latebrake::SelectSingleRivalRecovery(0, {});
+    Check(!unknownLanding.Safe() &&
+          unknownLanding.Status == SingleRivalRecoveryStatus::UnknownHuman,
+          "missing player cannot authorize a teleport to an apparently empty lane");
+
+    for (const double speed : {0.0, 900.0})
+    {
+        RivalRouteProgress protectedRoute;
+        for (const bool permission : {blockedLanding.Safe(), unknownLanding.Safe(),
+                                      clearLanding.Safe()})
+        {
+            for (int frame = 0; frame < 79; ++frame)
+            {
+                Check(!protectedRoute.MayRequestRecoveryOnNextFrame(0.10),
+                      "normal route frames should not call the occupancy selector");
+                Check(!protectedRoute.ObserveVerifiedGate(
+                    8000.0, speed, 0.10, false, false, permission).NeedsRecovery,
+                    "no request before complete consecutive stall");
+            }
+            Check(protectedRoute.MayRequestRecoveryOnNextFrame(0.10) &&
+                  !protectedRoute.MayRequestRecoveryOnNextFrame(0.11),
+                  "imminence is accurate at the last bounded frame only");
+            const auto outcome = protectedRoute.ObserveVerifiedGate(
+                8000.0, speed, 0.10, false, false, permission);
+            Check(outcome.NeedsRecovery == permission,
+                  "only a qualified landing may create a recovery request");
+            if (!permission)
+            {
+                Check(protectedRoute.GetRecoveryCount() == 0 &&
+                      !protectedRoute.HasPendingRecovery() &&
+                      !protectedRoute.ReportRecoveryResult(false),
+                      "an occupancy deferral has no pending receipt or attempt count");
+            }
+            else
+            {
+                Check(protectedRoute.GetRecoveryCount() == 1 &&
+                      protectedRoute.HasPendingRecovery() &&
+                      protectedRoute.ReportRecoveryResult(false) &&
+                      protectedRoute.GetFailedRecoveryCount() == 1,
+                      "clear landing then engine failure still consumes exactly one audited attempt");
+            }
+        }
+    }
+    RivalRouteProgress gatePriority;
+    const auto realGate = gatePriority.ObserveVerifiedGate(
+        50.0, 800.0, 0.10, true, false, false);
+    Check(realGate.Advanced && !realGate.NeedsRecovery &&
+          gatePriority.GetNextWaypoint() == 1 && gatePriority.GetRecoveryCount() == 0,
+          "unavailable recovery occupancy cannot override a verified gate crossing");
     return EXIT_SUCCESS;
 }

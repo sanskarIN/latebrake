@@ -24,8 +24,8 @@ class RivalRacecraftCompositionBindingTests(unittest.TestCase):
         markers = (
             "AnticipateRivalCorner(",
             "Command = GripPace.Apply(",
-            "StraightPassAssist.Apply(Command, {",
-            "YieldRivalToPlayer(SafePassCommand, {",
+            "StraightPassAssist.Apply(Command, PassSample)",
+            "YieldRivalToPlayer(HeadwayCommand, {",
             "FollowingBrakeHold.Apply(",
             "SetAutonomousControls(static_cast<float>(SafeSpinCommand.Throttle)",
             "Super::Tick(DeltaSeconds);",

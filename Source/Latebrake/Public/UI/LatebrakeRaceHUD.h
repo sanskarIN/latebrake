@@ -9,6 +9,7 @@
 #include "Track/RivalRelativeMotion.h"
 #include "UI/MenuDetailPager.h"
 #include "UI/HudMenuMouseControls.h"
+#include "Telemetry/SimulationGroundCoverage.h"
 #include "LatebrakeRaceHUD.generated.h"
 
 class APawn;
@@ -32,6 +33,10 @@ private:
     latebrake::RivalProximityIndicator RivalProximityHint;
     latebrake::RivalRelativeMotionTracker RivalRelativeMotionHint;
     latebrake::MenuDetailPager MenuPager;
+    latebrake::SimulationGroundCoverage SimulationGround;
+    TWeakObjectPtr<APawn> GroundCoveragePawn;
+    uint64 GroundCoverageSession = 0;
+    uint64 GroundCoverageTeleport = 0;
     TWeakObjectPtr<APawn> LastWayfindingPawn;
     uint64 LastWayfindingSession = 0;
     uint64 LastWayfindingTeleport = 0;
