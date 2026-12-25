@@ -9,15 +9,17 @@ class RivalOpponentEpochBindingTests(unittest.TestCase):
     def test_opponent_revision_rebases_tactics_not_the_physical_rival_crossing(self):
         actor = (ROOT / "Source/Latebrake/Private/AI/LatebrakeRivalCar.cpp").read_text(encoding="utf-8")
         tick = actor.split("void ALatebrakeRivalCar::Tick(", 1)[1]
-        order = ("RivalGateTrace.Sample(", "OpponentEpoch.Observe({",
-                 "Player->GetTeleportRevision()", "ResetOpponentTrafficMemory();",
+        order = ("RivalGateTrace.Sample(", "Player->GetTeleportRevision()",
+                 "OpponentEpoch.Observe({", "ResetOpponentTrafficMemory();",
                  "Route.ObserveVerifiedGate(", "bAllowOpponentTactics =",
                  "StraightPassAssist.Apply(", "YieldRivalToPlayer(HeadwayCommand, {",
                  "ResolveRivalPassTraffic(")
         indices = [tick.index(key) for key in order]
         self.assertEqual(indices, sorted(indices))
-        sample = tick[indices[1]:indices[3]]
-        self.assertIn("Player->GetUniqueID()", sample)
+        snapshot = tick[indices[0]:indices[2]]
+        self.assertIn("Player->GetUniqueID()", snapshot)
+        sample = tick[indices[2]:indices[3]]
+        self.assertIn("ObservedPlayerActor, ObservedPlayerPlacement", sample)
         self.assertIn("++OpponentEpochSequence", sample)
         self.assertIn("bSimulationTraffic, bPlayerReady", sample)
         self.assertIn("!TrafficEpoch.AllowOptionalTraffic", tick)
