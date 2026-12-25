@@ -59,7 +59,7 @@ class RivalTrafficBindingTests(unittest.TestCase):
     def test_measured_sideways_merge_anticipation_is_bounded(self):
         # Pure C++20 policy only: this does not emulate real Chaos traffic.
         # Sideways motion must be read from both existing WORLD velocity
-        # vectors and projected at the physical rear-contact time, never
+        # vectors and projected over the physical rear-contact window, never
         # from a guessed steering axis, future waypoint, or player input.
         for marker in (
             "const double signedLateralDistance =",
@@ -67,10 +67,12 @@ class RivalTrafficBindingTests(unittest.TestCase):
             "sample.PlayerWorldVelocityY - sample.RivalWorldVelocityY",
             "sample.PlayerWorldVelocityX - sample.RivalWorldVelocityX",
             "LaneEntryHorizonSeconds = 1.25",
-            "MinimumLaneEntryLookaheadSeconds = 0.10",
-            "const double timeToForwardContact =",
-            "predictedLateral = signedLateralDistance +",
-            "predictedLaneEntry = std::isfinite(predictedLateral)",
+            "const double riskStart = std::max(0.0,",
+            "const double riskEnd = std::min(LaneEntryHorizonSeconds,",
+            "riskStart <= riskEnd",
+            "relativeLateralSpeed, riskStart, signedLateralDistance",
+            "relativeLateralSpeed, riskEnd, signedLateralDistance",
+            "predictedLaneEntry = std::isfinite(firstSide)",
             "const bool laneConflict =",
             "!laneConflict ||",
         ):
