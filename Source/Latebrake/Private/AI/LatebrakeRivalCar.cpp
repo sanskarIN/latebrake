@@ -152,11 +152,19 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
     const bool bVerifiedGateCrossed = RivalGateTrace.Sample(
         Next, 0, {{Position.X, Position.Y}, Position.Z},
         Velocity.X, Velocity.Y);
+    const ALatebrakeCarPawn* Player = Cast<ALatebrakeCarPawn>(
+        UGameplayStatics::GetPlayerPawn(this, 0));
+    const bool bPlayerReady = IsValid(Player) && Player->IsRacePhysicsReady();
+    // The hold at this point reflects the already-applied command for the
+    // observation interval just ended, not the next interval's decision.
+    // An unavailable player also makes an automatic rejoin unqualified.
+    const bool bStallEvidenceBlockedByTraffic =
+        !bPlayerReady || FollowingBrakeHold.GetRemainingSeconds() > 0.0;
     // The distance/speed still drive the existing stationary and
     // moving-without-approach recovery policies when no gate was crossed.
     const latebrake::RouteObservation Observation = Route.ObserveVerifiedGate(
         Distance, FlatSpeed, static_cast<double>(DeltaSeconds),
-        bVerifiedGateCrossed);
+        bVerifiedGateCrossed, bStallEvidenceBlockedByTraffic);
     if (Observation.Advanced)
     {
         // Never bridge a frame sample across two different gate planes.
@@ -295,9 +303,6 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
     // permits a limited passing lane steering target; otherwise preserve
     // the real route's steering and use the existing emergency following
     // and corner-brake systems. No passing command can award a checkpoint.
-    const ALatebrakeCarPawn* Player = Cast<ALatebrakeCarPawn>(
-        UGameplayStatics::GetPlayerPawn(this, 0));
-    const bool bPlayerReady = IsValid(Player) && Player->IsRacePhysicsReady();
     const FVector PlayerPosition = bPlayerReady
         ? Player->GetActorLocation() : FVector::ZeroVector;
     const FVector PlayerVelocity = bPlayerReady

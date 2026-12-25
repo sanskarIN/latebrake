@@ -151,6 +151,18 @@ class RivalNoApproachBindingTests(unittest.TestCase):
         self.assertIn("if (!RecoveryPending)", self.route)
         self.assertIn("RecoveryPending = false;", self.route)
 
+    def test_traffic_hold_defers_stall_without_masking_verified_gate(self):
+        tick = self.rival.split("void ALatebrakeRivalCar::Tick(", 1)[1]
+        block = "const bool bStallEvidenceBlockedByTraffic ="
+        self.assertLess(tick.index(block), tick.index("Route.ObserveVerifiedGate("))
+        self.assertLess(tick.index(block), tick.index("FollowingBrakeHold.Apply("))
+        self.assertIn("!bPlayerReady || FollowingBrakeHold.GetRemainingSeconds() > 0.0", tick)
+        self.assertIn("bVerifiedGateCrossed, bStallEvidenceBlockedByTraffic);", tick)
+        defer = "if (requiresPlaneCrossing && observationBlockedByTraffic)"
+        self.assertLess(self.route.index("++NextWaypoint;"), self.route.index(defer))
+        self.assertLess(self.route.index(defer), self.route.index("bool noApproachStall"))
+        self.assertIn("SuspendObservation();", self.route.split(defer, 1)[1].split("}", 1)[0])
+
     def test_stress_suite_is_in_strict_cxx_matrix(self):
         self.assertIn("RivalNoApproachRecoveryTests.cpp", self.cmake)
         self.assertIn("NAME RivalNoApproachRecovery", self.cmake)

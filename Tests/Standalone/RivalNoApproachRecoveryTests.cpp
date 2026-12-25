@@ -286,5 +286,42 @@ int main()
           "200000 moving-but-stranded samples conserve the recovery budget");
 
     std::cout << "RivalNoApproachRecovery: 400000 stress samples passed (no Unreal)\n";
+    // A genuine commanded traffic hold is not a stalled chassis; both
+    // legacy recovery clocks must restart when the observation is qualified.
+    for (const double speed : {0.0, 900.0})
+    {
+        latebrake::RivalRouteProgress held(4, 3);
+        for (int frame = 0; frame < 79; ++frame)
+        {
+            Check(!held.ObserveVerifiedGate(8000.0, speed, 0.1, false)
+                         .NeedsRecovery,
+                    "first 7.9 seconds cannot request recovery");
+        }
+        for (int frame = 0; frame < 160; ++frame)
+        {
+            const auto deferred = held.ObserveVerifiedGate(
+                8000.0, speed, 0.1, false, true);
+            Check(!deferred.NeedsRecovery && !deferred.Advanced &&
+                    held.NoApproachObservationSeconds() == 0.0 &&
+                    held.GetRecoveryCount() == 0,
+                    "traffic hold never grants gates or consumes recovery budget");
+        }
+        for (int frame = 0; frame < 79; ++frame)
+        {
+            Check(!held.ObserveVerifiedGate(8000.0, speed, 0.1, false)
+                         .NeedsRecovery,
+                    "stale pre-hold stall time cannot carry into rejoin");
+        }
+        Check(held.ObserveVerifiedGate(8000.0, speed, 0.1, false)
+                    .NeedsRecovery &&
+                held.GetRecoveryCount() == 1,
+                "once genuinely stalled again, existing recovery still works");
+    }
+    latebrake::RivalRouteProgress crossing(4, 3);
+    const auto gateInTraffic = crossing.ObserveVerifiedGate(
+        50.0, 400.0, 0.1, true, true);
+    Check(gateInTraffic.Advanced && !gateInTraffic.NeedsRecovery &&
+            crossing.GetNextWaypoint() == 1,
+            "a verified physical crossing is never lost to traffic deferral");
     return EXIT_SUCCESS;
 }

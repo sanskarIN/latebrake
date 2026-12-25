@@ -113,11 +113,9 @@ inline PilotCommand YieldRivalToPlayer(
     constexpr double CriticalTimeToContactSeconds = 0.75;
     constexpr double ReactionReserveSeconds = 0.50;
     constexpr double PredictiveThrottleBufferCm = 500.0;
-    // Predict only near-term lateral lane entry for a forward-closing pair.
-    // Real chassis lateral world-velocity differences, not steering axes,
-    // determine whether the player is converging into the rival's lane.
+    // Keep the existing short-horizon constant-world-velocity assumption.
     constexpr double LaneEntryHorizonSeconds = 1.25;
-    constexpr double MinimumLaneEntryLookaheadSeconds = 0.10;
+    constexpr double MinimumPredictiveClosingSpeed = 230.0;
 
     // Model the closing velocity rather than total chassis speed to
     // preserve legitimate following/passing at nearly matching speeds.
@@ -140,24 +138,29 @@ inline PilotCommand YieldRivalToPlayer(
         (sample.PlayerWorldVelocityY - sample.RivalWorldVelocityY) * facingX -
         (sample.PlayerWorldVelocityX - sample.RivalWorldVelocityX) * facingY;
     bool predictedLaneEntry = false;
-    if (closingSpeed >= 230.0 &&
-        forwardDistance > 0.0 &&
-        lateralDistance >= LaneCorridorCm)
+    if (closingSpeed >= MinimumPredictiveClosingSpeed &&
+        forwardDistance > 0.0 && lateralDistance >= LaneCorridorCm)
     {
-        // The predicted moment when the rival reaches the existing
-        // conservative rear-clearance gap. Do not predict so far ahead
-        // that unrelated distant lane changes become phantom hazards.
-        const double timeToForwardContact = std::max(
-            MinimumLaneEntryLookaheadSeconds,
+        // The longitudinal risk interval starts at rear clearance and ends
+        // at center alignment or the prediction horizon, whichever is first.
+        // Checking just the first instant misses a player cutting across
+        // once the separation is already smaller than rear clearance.
+        const double riskStart = std::max(0.0,
             (forwardDistance - ConservativeContactClearanceCm) / closing);
-        if (std::isfinite(timeToForwardContact) &&
-            timeToForwardContact <= LaneEntryHorizonSeconds)
+        const double riskEnd = std::min(LaneEntryHorizonSeconds,
+            forwardDistance / closing);
+        if (riskStart <= riskEnd && std::isfinite(relativeLateralSpeed))
         {
-            const double predictedLateral = signedLateralDistance +
-                relativeLateralSpeed * timeToForwardContact;
-            predictedLaneEntry = std::isfinite(predictedLateral) &&
-                std::abs(predictedLateral) < LaneCorridorCm &&
-                std::abs(predictedLateral) < lateralDistance;
+            const double firstSide = std::fma(
+                relativeLateralSpeed, riskStart, signedLateralDistance);
+            const double lastSide = std::fma(
+                relativeLateralSpeed, riskEnd, signedLateralDistance);
+            // A linear lateral sweep includes every point between these
+            // extrema. Open corridor edges preserve the grazing policy.
+            predictedLaneEntry = std::isfinite(firstSide) &&
+                std::isfinite(lastSide) &&
+                std::min(firstSide, lastSide) < LaneCorridorCm &&
+                std::max(firstSide, lastSide) > -LaneCorridorCm;
         }
     }
     const bool laneConflict =

@@ -86,21 +86,23 @@ public:
                              double deltaSeconds) noexcept
     {
         return ObserveCore(distanceCm, speedCmPerSecond, deltaSeconds,
-                           false, false);
+                           false, false, false);
     }
 
     RouteObservation ObserveVerifiedGate(
         double distanceCm, double speedCmPerSecond,
-        double deltaSeconds, bool forwardPlaneCrossed) noexcept
+        double deltaSeconds, bool forwardPlaneCrossed,
+        bool observationBlockedByTraffic = false) noexcept
     {
         return ObserveCore(distanceCm, speedCmPerSecond, deltaSeconds,
-                           true, forwardPlaneCrossed);
+                           true, forwardPlaneCrossed, observationBlockedByTraffic);
     }
 
 private:
     RouteObservation ObserveCore(
         double distanceCm, double speedCmPerSecond, double deltaSeconds,
-        bool requiresPlaneCrossing, bool forwardPlaneCrossed) noexcept
+        bool requiresPlaneCrossing, bool forwardPlaneCrossed,
+        bool observationBlockedByTraffic) noexcept
     {
         // Until the engine has reported the outcome, a pending recovery
         // cannot silently advance a waypoint or trigger another attempt.
@@ -143,6 +145,15 @@ private:
                 ++CompletedLaps;
             }
             return {true, false, IsFinished()};
+        }
+
+        // Courtesy braking or unavailable player observation is not proof
+        // of a stuck car. Require a fresh consecutive stall window after
+        // traffic clears; never delay a gate already verified above.
+        if (requiresPlaneCrossing && observationBlockedByTraffic)
+        {
+            SuspendObservation();
+            return {};
         }
 
         bool noApproachStall = false;
