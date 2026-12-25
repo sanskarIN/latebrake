@@ -33,7 +33,7 @@ class SimulationTireThermalBindingTests(unittest.TestCase):
         clear = pawn.split("void ALatebrakeCarPawn::ClearDriverInputs()", 1)[1].split("\nvoid ", 1)[0]
         self.assertIn("TireThermal.Suspend();", clear)
         self.assertNotIn("TireThermal.Reset();", clear)
-        pit = pawn.split("if (PitService.Observe({", 1)[1].split("NitroBoost.RefillAtPit();", 1)[0]
+        pit = pawn.split("if (PitService.Observe(PitSample))", 1)[1].split("NitroBoost.RefillAtPit();", 1)[0]
         self.assertIn("TireCondition.ReplaceAtPit();", pit)
         self.assertIn("TireThermal.Reset();", pit)
         race = header.split("void ResetDrivingStats()", 1)[1].split(" }", 1)[0]

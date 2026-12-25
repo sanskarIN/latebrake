@@ -31,8 +31,8 @@ class HumanSpinAssistHudBindingTests(unittest.TestCase):
         markers = [
             "!IsRacePhysicsReady()",
             "const FVector Velocity = Chassis->GetPhysicsLinearVelocity();",
-            "StabilizeCornerThrottle(",
             "GetPhysicsAngularVelocityInRadians()",
+            "StabilizeCornerThrottle(",
             "ModerateHumanSpinThrottle(",
             "SpinAssist.Observe({",
             "NitroBoost.Step(",

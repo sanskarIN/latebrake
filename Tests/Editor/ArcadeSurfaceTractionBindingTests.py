@@ -43,6 +43,7 @@ class ArcadeSurfaceTractionBindingTests(unittest.TestCase):
         anchors = {
             "NeutralizeMotionWhenDrivingBlocked();": tick.index("if (!Surface.Valid)"),
             markers[10]: tick.index("latebrake::CalculateLateralGripForce({"),
+            "static_cast<float>(LateralForce.RightForce)": tick.index("Chassis->AddForce(Right *"),
         }
         positions = [tick.index(marker, anchors.get(marker, 0)) for marker in markers]
         self.assertEqual(positions, sorted(positions))

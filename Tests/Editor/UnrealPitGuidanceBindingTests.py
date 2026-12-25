@@ -32,7 +32,7 @@ class UnrealPitGuidanceBindingTests(unittest.TestCase):
         self.assertIn("sample.StableGround", self.policy)
         self.assertIn("PitServiceGuidance::SettleChassis", self.policy)
         self.assertIn("if (!sample.MaintenanceNeeded)", self.policy)
-        self.assertIn("if (!armed) return PitServiceGuidance::ExitToRearm;", self.policy)
+        self.assertIn("if (!armed || !sample.InsideVisitAllowed) return PitServiceGuidance::ExitToRearm;", self.policy)
         self.assertIn("void Suspend() noexcept", self.policy)
         self.assertIn("LastGuidance = PitServiceGuidance::Unavailable;", self.policy)
         diagnostic = self.policy.split("DiagnosePitService(", 1)[1].split(
@@ -74,7 +74,7 @@ class UnrealPitGuidanceBindingTests(unittest.TestCase):
     def test_ground_stability_gate_is_real_unreal_input_not_hud_guess(self):
         pawn = read("Source/Latebrake/Private/Vehicles/LatebrakeCarPawn.cpp")
         tick = pawn.split("void ALatebrakeCarPawn::Tick(", 1)[1]
-        observe = tick.split("if (PitService.Observe({", 1)[1].split(
+        observe = tick.split("PitServiceObservation PitSample{", 1)[1].split(
             "CollisionDamage.RepairAtPit();", 1)[0]
         self.assertIn("Mode->HasLocalPlayerDriver(),", observe)
         self.assertIn("bPitNeedsService,", observe)

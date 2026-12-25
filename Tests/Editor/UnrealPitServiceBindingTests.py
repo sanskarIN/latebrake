@@ -23,7 +23,7 @@ class UnrealPitServiceBindingTests(unittest.TestCase):
     def test_pit_controls_and_race_reset_are_bound_to_player_pawn(self):
         self.assertIn('#include "Racing/RacePitService.h"', self.header)
         self.assertIn("latebrake::RacePitService PitService;", self.header)
-        self.assertIn("PitService.Reset(); bPitServiceHeld = false;", self.header)
+        self.assertIn("PitService.Reset(); SimulationPit.Reset(); bPitServiceHeld = false;", self.header)
         self.assertIn('TEXT("PitService"), IE_Pressed', self.pawn)
         self.assertIn('TEXT("PitService"), IE_Released', self.pawn)
         self.assertIn("PitRelease.bExecuteWhenPaused = true;", self.pawn)
@@ -36,14 +36,14 @@ class UnrealPitServiceBindingTests(unittest.TestCase):
             "void ALatebrakeCarPawn::Tick(float DeltaSeconds)", 1)[1].split(
             "\nvoid ALatebrakeCarPawn::", 1)[0]
         self.assertLess(tick.index("!Mode->IsRaceStartGreen()"),
-                        tick.index("PitService.Observe({"))
+                        tick.index("PitService.Observe(PitSample)"))
         self.assertLess(tick.index("!latebrake::CanApplyPlayerDrive({"),
-                        tick.index("PitService.Observe({"))
+                        tick.index("PitService.Observe(PitSample)"))
         self.assertLess(tick.index("if (!IsRacePhysicsReady())"),
-                        tick.index("PitService.Observe({"))
+                        tick.index("PitService.Observe(PitSample)"))
         self.assertIn("Mode->HasLocalPlayerDriver()", tick)
         self.assertIn("IsLocallyControlled()", tick)
-        self.assertIn("PitService.Observe({", tick)
+        self.assertIn("PitService.Observe(PitSample)", tick)
         self.assertIn("static_cast<double>(SurfacePosition.X)", tick)
         self.assertIn("static_cast<double>(Speed)", tick)
         self.assertIn("NitroBoost.IsHeld()", tick)
