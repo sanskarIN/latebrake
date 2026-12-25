@@ -29,6 +29,10 @@ struct PitServiceObservation final
     // Measured separately from driver authorization so HUD can explain
     // unstable contact without pretending a service was authorized.
     bool StableGround = false;
+    // Local Simulation may require measured travel beyond the bay before
+    // another visit; old callers and Arcade retain their original rearm.
+    bool OutsideRearmAllowed = true;
+    bool InsideVisitAllowed = true; // optional independent local-Simulation visit lock
 };
 
 inline bool IsInRacePitBay(double x, double y) noexcept
@@ -80,7 +84,7 @@ inline PitServiceGuidance DiagnosePitService(
     {
         return PitServiceGuidance::ApproachBay;
     }
-    if (!armed) return PitServiceGuidance::ExitToRearm;
+    if (!armed || !sample.InsideVisitAllowed) return PitServiceGuidance::ExitToRearm;
     if (!sample.MaintenanceNeeded)
         return PitServiceGuidance::NoMaintenance;
     if (sample.PlanarSpeedCmPerSecond > 120.0)
@@ -135,11 +139,12 @@ public:
         InBay = IsInRacePitBay(sample.X, sample.Y);
         if (!InBay)
         {
-            Armed = true;
+            if (sample.OutsideRearmAllowed)
+                Armed = true;
             HeldSeconds = 0.0;
             return false;
         }
-        if (!Armed || !sample.ButtonHeld || sample.NitroHeld ||
+        if (!Armed || !sample.InsideVisitAllowed || !sample.ButtonHeld || sample.NitroHeld ||
             !sample.MaintenanceNeeded || !sample.StableGround ||
             sample.PlanarSpeedCmPerSecond > 120.0 ||
             std::abs(sample.RequestedThrottle) > 0.05)

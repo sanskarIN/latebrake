@@ -9,6 +9,7 @@
 #include "Vehicles/HumanSpinTractionControl.h"
 #include "Vehicles/FrameStableDamping.h"
 #include "Vehicles/GripLimitedBraking.h"
+#include "Vehicles/TractionLimitedPropulsion.h"
 #include "Vehicles/LateralGripBudget.h"
 #include "Vehicles/ChassisGroundContactTraction.h"
 #include "Vehicles/ProgressiveRoadLoad.h"
@@ -572,6 +573,15 @@ void ALatebrakeCarPawn::SetGarageTuning(float Acceleration, float Grip, float To
 
 void ALatebrakeCarPawn::ClearDriverInputs()
 {
+    BrakeGradeController.Suspend();
+    SteeringGripController.Suspend();
+    TireThermal.Suspend();
+    SimulationSurface.Suspend();
+    SimulationDrive.Suspend();
+    DirectionChange.Suspend();
+    SpeedAuthority.Suspend();
+    SimulationBrakes.Suspend();
+    LongitudinalTransfer.Suspend();
     Throttle = 0.f;
     Steering = 0.f;
     SmoothedThrottle = 0.f;
@@ -581,8 +591,10 @@ void ALatebrakeCarPawn::ClearDriverInputs()
     bPitServiceHeld = false;
     TouchPit.Clear();
     PitService.Suspend();
+    SimulationPit.Suspend();
     SpinAssist.Suspend();
     TireCondition.Suspend();
+    LateralGripResponse.Suspend();
     BrakeHeat.Suspend();
     EngineHeat.Suspend();
     Transmission.Suspend();
@@ -709,6 +721,7 @@ void ALatebrakeCarPawn::PitServiceReleased()
 {
     bPitServiceHeld = false;
     PitService.Suspend();
+    SimulationPit.Suspend();
 }
 
 void ALatebrakeCarPawn::Tick(float DeltaSeconds)
@@ -764,6 +777,7 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
             // Never allow a stale PIT hold to finish on the new viewport.
             TouchPit.Clear();
             PitService.Suspend();
+            SimulationPit.Suspend();
         }
     }
     else
@@ -778,6 +792,15 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
 
     if (!Chassis->IsSimulatingPhysics() || !FMath::IsFinite(DeltaSeconds) || DeltaSeconds <= 0.f)
     {
+        LongitudinalTransfer.Suspend();
+        SimulationBrakes.Suspend();
+        SimulationDrive.Suspend();
+        DirectionChange.Suspend();
+        SpeedAuthority.Suspend();
+        SimulationSurface.Suspend();
+        TireThermal.Suspend();
+        SteeringGripController.Suspend();
+        BrakeGradeController.Suspend();
         // A rejected physics frame must not leave last tick's full road
         // contact displayed after simulation stops or frame validity fails.
         LastGroundContact = {};
@@ -792,6 +815,7 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
         BrakeDistance.Suspend();
         SlipstreamBoost.Suspend();
         TireCondition.Suspend();
+        LateralGripResponse.Suspend();
         BrakeHeat.Suspend();
         EngineHeat.Suspend();
         CollisionDamage.Suspend();
@@ -803,6 +827,8 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
     }
 
     const bool bArcade = HandlingMode == ELatebrakeHandlingMode::Arcade;
+    const bool bUseSimulationSurface = !bArcade && IsLocallyControlled() &&
+        Cast<APlayerController>(GetController()) != nullptr;
     SmoothedThrottle = static_cast<float>(latebrake::SmoothThrottle(
         SmoothedThrottle, TouchDrive.ThrottleActive() ? 1.0 : static_cast<double>(Throttle),
         static_cast<double>(DeltaSeconds)));
@@ -857,6 +883,8 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
     // Ignoring this actor prevents a ray from treating its own chassis
     // as a supporting road surface.
     latebrake::ChassisGroundContactSample GroundSample{};
+    std::array<latebrake::SimulationSurfacePoint, 4> SurfacePoints{};
+    std::array<latebrake::BrakeGradeNormal, 4> BrakeGradeNormals{};
     GroundSample.DeltaSeconds = static_cast<double>(DeltaSeconds);
     GroundSample.ChassisVerticalSpeedCmPerSecond =
         static_cast<double>(Velocity.Z);
@@ -895,6 +923,16 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
                 true, static_cast<double>(Hit.Distance),
                 static_cast<double>(Hit.ImpactNormal.Z)
             };
+            if (bUseSimulationSurface)
+            {
+                SurfacePoints[static_cast<unsigned>(Index)] = {
+                    true, static_cast<double>(Hit.ImpactPoint.X),
+                    static_cast<double>(Hit.ImpactPoint.Y)};
+                BrakeGradeNormals[static_cast<unsigned>(Index)] = {
+                    true, static_cast<double>(Hit.ImpactNormal.X),
+                    static_cast<double>(Hit.ImpactNormal.Y),
+                    static_cast<double>(Hit.ImpactNormal.Z)};
+            }
         }
     }
     const latebrake::ChassisGroundContactOutput GroundContact =
@@ -924,7 +962,7 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
     // force flicker at road boundaries. Untrusted positions and frame hitches
     // must fail closed before this frame's motor or lateral forces.
     const FVector SurfacePosition = GetActorLocation();
-    const latebrake::ArcadeSurfaceOutput Surface = SurfaceTraction.Observe({
+    latebrake::ArcadeSurfaceOutput Surface = SurfaceTraction.Observe({
         static_cast<double>(DeltaSeconds),
         static_cast<double>(SurfacePosition.X),
         static_cast<double>(SurfacePosition.Y), true});
@@ -932,6 +970,27 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
     {
         NeutralizeMotionWhenDrivingBlocked();
         return;
+    }
+    latebrake::SimulationSurfaceOutput SimulationTires{};
+    std::optional<double> QualifiedRollingScale;
+    if (bUseSimulationSurface)
+    {
+        SimulationTires = SimulationSurface.Advance({
+            GroundSample, SurfacePoints, static_cast<double>(Speed), GetTeleportRevision()});
+        if (!SimulationTires.Valid)
+        {
+            NeutralizeMotionWhenDrivingBlocked();
+            return;
+        }
+        // Both deceleration axes continue to share this same aggregate.
+        // The legacy centre readout stays intact for Arcade/wayfinding.
+        Surface.LateralGripMultiplier = SimulationTires.GripMultiplier;
+        Surface.MotorMultiplier = SimulationTires.MotorMultiplier;
+        QualifiedRollingScale = SimulationTires.RollingResistanceMultiplier;
+    }
+    else
+    {
+        SimulationSurface.Suspend();
     }
     // Resist actual planar motion, including reverse/sliding, rather than
     // permanently damping all speeds by the same strong Chaos constant.
@@ -942,7 +1001,7 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
             static_cast<double>(Velocity.X),
             static_cast<double>(Velocity.Y),
             static_cast<double>(Mass),
-            bArcade, Surface.OffPavement});
+            bArcade, Surface.OffPavement}, QualifiedRollingScale);
     if (!RoadLoad.Valid)
     {
         NeutralizeMotionWhenDrivingBlocked();
@@ -960,9 +1019,10 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
     // lap credit, garage purchase or saved profile changes are made here.
     const bool bPitNeedsService =
         CollisionDamage.DamageFraction() > 0.001 ||
-        TireCondition.WearFraction() > 0.03 ||
+        (bUseSimulationSurface ? TireThermal.NeedsService() :
+            TireCondition.WearFraction() > 0.03) ||
         NitroBoost.ChargeFraction() < 0.99;
-    if (PitService.Observe({
+    latebrake::PitServiceObservation PitSample{
         static_cast<double>(DeltaSeconds),
         static_cast<double>(SurfacePosition.X),
         static_cast<double>(SurfacePosition.Y),
@@ -974,10 +1034,34 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
             Mode->HasLocalPlayerDriver(),
         bPitNeedsService,
         latebrake::HasStablePitGroundSupport(
-            GroundContact, static_cast<double>(Velocity.Z))}))
+            GroundContact, static_cast<double>(Velocity.Z))};
+    if (bUseSimulationSurface)
     {
+        const auto PitContact = SimulationPit.Advance(
+            PitSample, GroundSample, GetTeleportRevision(), PitService.IsArmed());
+        PitSample.StableGround = PitContact.Valid && PitContact.ParkedInterval;
+        PitSample.OutsideRearmAllowed = PitContact.Valid && PitContact.RearmAllowed;
+        PitSample.InsideVisitAllowed = PitContact.Valid && PitContact.VisitAllowed;
+    }
+    else
+    {
+        SimulationPit.Suspend();
+    }
+    if (PitService.Observe(PitSample))
+    {
+        // Commit the original maintenance batch only on its one authorized
+        // completion edge. The same race, time, and scored position continue.
         CollisionDamage.RepairAtPit();
         TireCondition.ReplaceAtPit();
+        LateralGripResponse.Suspend();
+        TireThermal.Reset();
+        SimulationPit.ServiceCommitted();
+        if (bUseSimulationSurface)
+        {
+            // Newly fitted tires start the next admitted contact frame
+            // without the old set's shoulder pickup or probe history.
+            SimulationSurface.Reset();
+        }
         NitroBoost.RefillAtPit();
         CurrentNitroSpeedCapScale = 1.f;
     }
@@ -998,30 +1082,97 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
     SlipAngleMeter.Observe({static_cast<double>(DeltaSeconds),
         static_cast<double>(LongitudinalSpeed),
         static_cast<double>(LateralSpeed)});
-    // Chassis-derived arcade grip condition shared by human and rival.
-    // The source policy rejects nonfinite physics and frame hitches.
-    TireCondition.Observe({static_cast<double>(DeltaSeconds),
-        static_cast<double>(Speed),
-        static_cast<double>(LateralSpeed), bEffectiveBraking,
-        GroundContact.HasDriveContact});
-    // Shared human/rival service-brake heating from real signed chassis
-    // speed. Handbrake-only slides do not raise service-brake heat.
-    const latebrake::BrakeHeatOutput Thermal = BrakeHeat.Observe({
-        static_cast<double>(DeltaSeconds),
-        static_cast<double>(LongitudinalSpeed),
-        bServiceBraking && GroundContact.HasDriveContact, true});
+    const FVector AngularVelocity = Chassis->GetPhysicsAngularVelocityInRadians();
+    latebrake::SimulationTireThermalOutput ThermalTires{};
+    double TireGripForces = 1.0;
+    if (bUseSimulationSurface)
+    {
+        // Original yaw and contact data describe the same measured
+        // chassis step. No brake pedal or fictitious wheel slip enters
+        // the tire-heat path; the live rotor model remains independent.
+        TireCondition.Suspend();
+        ThermalTires = TireThermal.Advance({
+            static_cast<double>(DeltaSeconds), static_cast<double>(Speed),
+            static_cast<double>(LongitudinalSpeed), static_cast<double>(LateralSpeed),
+            static_cast<double>(AngularVelocity.Z), static_cast<double>(Mass),
+            GetTeleportRevision(), SimulationTires, static_cast<double>(ProbeForwardCm)});
+        TireGripForces = ThermalTires.Valid ? ThermalTires.GripMultiplier
+            : TireThermal.ConservativeRetainedGrip();
+    }
+    else
+    {
+        // Arcade and non-player actors keep their original condition and
+        // thermal/wear behavior. Inactive simulation state does not tick.
+        TireThermal.Suspend();
+        TireCondition.Observe({static_cast<double>(DeltaSeconds),
+            static_cast<double>(Speed), static_cast<double>(LateralSpeed),
+            bEffectiveBraking, GroundContact.HasDriveContact});
+        TireGripForces = TireCondition.GripMultiplier();
+    }
+    // Only Simulation Inspired uses the inferred rear axle load. Always
+    // observe valid rolling/braking frames so leaving the brake cannot
+    // reuse stale acceleration; Arcade doesn't retain the estimator.
+    const auto Transfer = !bArcade
+        ? LongitudinalTransfer.Observe({
+            static_cast<double>(DeltaSeconds), Velocity.X, Velocity.Y,
+            Forward.X, Forward.Y, GroundContact})
+        : latebrake::LongitudinalTransferOutput{};
+    if (bArcade)
+    {
+        LongitudinalTransfer.Suspend();
+    }
+    const bool bUseSimulationAxleBrakes = !bArcade &&
+        !BrakeProfile.HandbrakeActive && IsLocallyControlled() &&
+        Cast<APlayerController>(GetController()) != nullptr;
+
+    // Current contact geometry may only reorient the existing service
+    // force in local Simulation Inspired. Mixed ramps, drops, and jumps
+    // fall back immediately to previously supported planar braking.
+    FVector BrakeDirection = Forward;
+    double BrakeControlSpeed = static_cast<double>(LongitudinalSpeed);
+    if (bUseSimulationAxleBrakes)
+    {
+        const auto GradeBrake = BrakeGradeController.Advance({
+            GroundSample, BrakeGradeNormals, Forward.X, Forward.Y,
+            Velocity.X, Velocity.Y, Velocity.Z, GetTeleportRevision()});
+        if (GradeBrake.UseRoadTangent)
+        {
+            BrakeDirection = FVector(
+                GradeBrake.Tangent.DirectionX, GradeBrake.Tangent.DirectionY,
+                GradeBrake.Tangent.DirectionZ);
+            BrakeControlSpeed = GradeBrake.Tangent.LongitudinalCmPerSecond;
+        }
+    }
+    else
+    {
+        BrakeGradeController.Suspend();
+    }
+
+    // Keep the pre-existing brake heat path for Arcade and the explicit
+    // handbrake override. The axle model must not receive a second fade
+    // from the unrelated whole-chassis arcade temperature approximation.
+    const latebrake::BrakeHeatOutput Thermal = !bUseSimulationAxleBrakes
+        ? BrakeHeat.Observe({
+            static_cast<double>(DeltaSeconds),
+            static_cast<double>(LongitudinalSpeed),
+            bServiceBraking && GroundContact.HasDriveContact, true})
+        : latebrake::BrakeHeatOutput{};
+    if (bUseSimulationAxleBrakes)
+        BrakeHeat.Suspend();
+    else
+        SimulationBrakes.Suspend();
     // Ordinary service/handbrake braking now uses an explicit finite
     // longitudinal deceleration budget, not a huge speed-proportional
     // resistance that stops a racing car almost instantaneously.
     // Reuse previously qualified live tire/surface/damage/heat samples.
-    const latebrake::GripLimitedBrakingOutput PhysicalBraking =
+    latebrake::GripLimitedBrakingOutput PhysicalBraking =
         latebrake::CalculateGripLimitedBraking({
             static_cast<double>(DeltaSeconds),
-            static_cast<double>(LongitudinalSpeed),
+            BrakeControlSpeed,
             static_cast<double>(Mass),
             bServiceBraking, BrakeProfile.HandbrakeActive, bArcade,
             Surface.LateralGripMultiplier,
-            TireCondition.GripMultiplier() * GarageGrip,
+            TireGripForces * GarageGrip,
             CollisionDamage.LateralGripMultiplier(),
             Thermal.Valid ? Thermal.ServiceBrakeMultiplier : 1.0});
     if (!PhysicalBraking.Valid)
@@ -1029,22 +1180,87 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
         NeutralizeMotionWhenDrivingBlocked();
         return;
     }
+    latebrake::SimulationAxleBrakeProposal AxleBrakePlan{};
+    if (bUseSimulationAxleBrakes)
+    {
+        AxleBrakePlan = SimulationBrakes.Propose({
+            GroundSample, PhysicalBraking, BrakeControlSpeed,
+            static_cast<double>(Mass), Transfer.FrontWeightFraction,
+            Transfer.HasEstimate, bServiceBraking,
+            SimulationTires.FrontGripMultiplier, SimulationTires.RearGripMultiplier,
+            ThermalTires.Front.GripMultiplier, ThermalTires.Rear.GripMultiplier});
+        if (!AxleBrakePlan.Valid)
+        {
+            NeutralizeMotionWhenDrivingBlocked();
+            return;
+        }
+        // The lateral friction-circle calculation below must reserve the
+        // actual axle-limited service request, not the unmodulated ceiling.
+        PhysicalBraking = AxleBrakePlan.ChassisRequest;
+    }
+    // Apply the same bounded corner-assist policy to controller, touch
+    // and rival throttle. Brake/reverse demand is never reduced by it.
+    const float CornerThrottle = static_cast<float>(
+        latebrake::StabilizeCornerThrottle(
+            BrakeProfile.Throttle, LongitudinalSpeed, LateralSpeed, bArcade));
+    // Match the actual local-Simulation throttle: the later spin assist
+    // is Arcade-only. Opposite-pedal braking is never mixed with service
+    // or handbrake force, and the same receipt owns motor interlock and
+    // the longitudinal portion of this frame's friction circle.
+    latebrake::SimulationDirectionOutput DirectionPlan{};
+    if (bUseSimulationSurface)
+    {
+        DirectionPlan = DirectionChange.Advance({
+            GroundSample, GetTeleportRevision(), LongitudinalSpeed, Speed, Mass,
+            CornerThrottle, GarageGrip * TireGripForces *
+                Surface.LateralGripMultiplier * CollisionDamage.LateralGripMultiplier(),
+            Transfer.RearDriveScale, FMath::Min(
+                SimulationTires.RearGripRelativeCeiling,
+                ThermalTires.RearGripRelativeCeiling), bEffectiveBraking});
+        if (!DirectionPlan.Valid)
+        {
+            NeutralizeMotionWhenDrivingBlocked();
+            return;
+        }
+    }
+    else
+    {
+        DirectionChange.Suspend();
+    }
     // A shared friction-circle budget prevents arbitrary 20g+ lateral
     // corrections. True physics chassis slip and the SAME-FRAME braking
     // request compete for finite road/tire grip. Garage upgrades modify
     // this budget once, without multiplying a tuned rate twice.
-    const latebrake::LateralGripOutput LateralForce =
+    const latebrake::LateralGripOutput SteadyLateralForce =
         latebrake::CalculateLateralGripForce({
             static_cast<double>(DeltaSeconds),
             static_cast<double>(LateralSpeed),
             static_cast<double>(Mass),
             BrakeProfile.LateralGripRate,
             static_cast<double>(GarageGrip) *
-                TireCondition.GripMultiplier() *
+                TireGripForces *
                 Surface.LateralGripMultiplier *
                 CollisionDamage.LateralGripMultiplier(),
-            PhysicalBraking.DecelerationCmPerSecondSquared,
+            bUseSimulationSurface && DirectionPlan.Brake.OpposingThrottle
+                ? DirectionPlan.Brake.WholeBodyBudgetDeceleration
+                : PhysicalBraking.DecelerationCmPerSecondSquared,
             bArcade, BrakeProfile.HandbrakeActive});
+    if (!SteadyLateralForce.Valid)
+    {
+        NeutralizeMotionWhenDrivingBlocked();
+        return;
+    }
+    // Simulation Inspired uses a rolling-distance response to build
+    // lateral force progressively. It can only reduce the same-frame
+    // friction-circle request; Arcade and handbrake dynamics retain their
+    // previous force path, and contact scaling still happens only once.
+    const latebrake::TransientLateralGripOutput LateralForce =
+        LateralGripResponse.Observe({
+            static_cast<double>(DeltaSeconds),
+            static_cast<double>(LongitudinalSpeed),
+            static_cast<double>(LateralSpeed),
+            SteadyLateralForce, !bArcade, GroundContact.HasDriveContact,
+            BrakeProfile.HandbrakeActive});
     if (!LateralForce.Valid)
     {
         NeutralizeMotionWhenDrivingBlocked();
@@ -1062,23 +1278,19 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
     ApplySignalLights(true, bEffectiveBraking,
         static_cast<double>(LongitudinalSpeed));
 
-    // Apply the same bounded corner-assist policy to controller, touch
-    // and rival throttle. Brake/reverse demand is never reduced by it.
-    const float CornerThrottle = static_cast<float>(
-        latebrake::StabilizeCornerThrottle(
-            BrakeProfile.Throttle, LongitudinalSpeed, LateralSpeed, bArcade));
     // This is a *second* Arcade-only human safeguard. It observes actual
     // Chaos yaw rate and signed chassis slip after the existing lateral
     // traction policy. The rival keeps its independent AI spin guard;
     // Simulation Inspired and an intentional handbrake drift are unchanged.
     const bool bHumanDriver = IsLocallyControlled() &&
         Cast<APlayerController>(GetController()) != nullptr;
-    const FVector AngularVelocity = Chassis->GetPhysicsAngularVelocityInRadians();
     const float AssistedSteering = static_cast<float>(
         latebrake::LimitSteeringAtSpeed(SmoothedSteering, Speed, bArcade));
     // Replace the rigid fixed steering impulse with a measured-yaw
     // target. Both player and AI use exactly the same bounded controller.
     // Handbrake slides retain their original, intentionally loose torque.
+    const bool bUseSimulationSteering =
+        bUseSimulationSurface && !BrakeProfile.HandbrakeActive;
     const latebrake::SpeedAwareYawOutput PlannedYaw =
         latebrake::CalculateSpeedAwareYawTorque({
             static_cast<double>(DeltaSeconds),
@@ -1087,11 +1299,31 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
             static_cast<double>(AngularVelocity.Z),
             static_cast<double>(AssistedSteering),
             static_cast<double>(Mass),
-            bArcade, Surface.OffPavement});
+            bArcade, !bUseSimulationSteering && Surface.OffPavement});
     if (!PlannedYaw.Valid)
     {
         NeutralizeMotionWhenDrivingBlocked();
         return;
+    }
+    double SteeringBudgetFactor = 1.0;
+    if (bUseSimulationSteering)
+    {
+        // Use the admitted front brake request from this frame; no service
+        // input alone and no previous frame's grip can authorize yaw.
+        const auto SteeringBudget = SteeringGripController.Advance({
+            GroundSample, GetTeleportRevision(),
+            Transfer.FrontWeightFraction, Transfer.HasEstimate,
+            SimulationTires.FrontGripMultiplier,
+            ThermalTires.Valid ? ThermalTires.Front.GripMultiplier : TireGripForces,
+            bServiceBraking, AxleBrakePlan.Valid, AxleBrakePlan.Front.SupportingProbes,
+            AxleBrakePlan.Front.CapacityForce, AxleBrakePlan.Front.AppliedForce});
+        // Malformed supplementary evidence removes only extra yaw
+        // authority, not braking, real contact, or base Chaos damping.
+        SteeringBudgetFactor = SteeringBudget.Valid ? SteeringBudget.MeanAuthority : 0.0;
+    }
+    else
+    {
+        SteeringGripController.Suspend();
     }
     const float EffectiveThrottle = static_cast<float>(
         latebrake::ModerateHumanSpinThrottle(
@@ -1228,19 +1460,111 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
         NeutralizeMotionWhenDrivingBlocked();
         return;
     }
-    const float GearPowerFactor = static_cast<float>(
+    const bool bUseSimulationDrive = bUseSimulationSurface;
+    latebrake::SimulationDriveOutput DriveDelivery{};
+    if (bUseSimulationDrive)
+    {
+        DriveDelivery = SimulationDrive.Advance({
+            GroundSample, TransmissionFrame, static_cast<double>(LongitudinalSpeed),
+            DirectionPlan.AllowsPropulsion() ? static_cast<double>(EffectiveThrottle) : 0.0,
+            bEffectiveBraking});
+        if (!DriveDelivery.Valid)
+        {
+            NeutralizeMotionWhenDrivingBlocked();
+            return;
+        }
+    }
+    else
+    {
+        SimulationDrive.Suspend();
+    }
+    float GearPowerFactor = static_cast<float>(
         latebrake::GearAwareMotorPowerFactor(
             static_cast<double>(EffectiveThrottle),
             static_cast<double>(LongitudinalSpeed),
             static_cast<double>(MaxSpeed * CurrentNitroSpeedCapScale),
             bArcade) * TransmissionFrame.PropulsionFactor *
             ContactTractionScale);
+    if (bUseSimulationDrive)
+    {
+        // The virtual clutch and curve can only reduce drive demand.
+        // Opposite-pedal braking uses its own qualified plan below.
+        GearPowerFactor *= static_cast<float>(DriveDelivery.DeliveryFactor);
+    }
+    const float ActiveSpeedCap = MaxSpeed * CurrentNitroSpeedCapScale;
+    latebrake::SimulationSpeedOutput SpeedLimitPlan{};
+    if (bUseSimulationDrive)
+    {
+        // Use the same signed right-force magnitude and contact scale as
+        // the dispatch below. The governor
+        // may only spend the remaining combined grip; service/handbrake or
+        // opposite-pedal braking has priority over supplemental speed trim.
+        const float RightGripForce = static_cast<float>(LateralForce.RightForce) *
+            ContactTractionScale;
+        SpeedLimitPlan = SpeedAuthority.Advance({
+            GroundSample, GetTeleportRevision(), Velocity.X, Velocity.Y,
+            Forward.X, Forward.Y, Mass, ActiveSpeedCap,
+            GarageGrip * TireGripForces * Surface.LateralGripMultiplier *
+                CollisionDamage.LateralGripMultiplier(),
+            RightGripForce, bEffectiveBraking || DirectionPlan.Brake.OpposingThrottle});
+        if (!SpeedLimitPlan.Valid)
+        {
+            // Invalid or contradictory governor evidence withdraws only
+            // speed trim and fresh drive torque; other forces still run
+            // and actual Chaos velocity must not be rewritten.
+            SpeedAuthority.Suspend();
+        }
+    }
+    else
+    {
+        SpeedAuthority.Suspend();
+    }
     if (GroundContact.HasDriveContact &&
         !bEffectiveBraking &&
-        (FMath::Abs(EffectiveThrottle) < 0.01f ||
-         FMath::Sign(LongitudinalSpeed) == FMath::Sign(EffectiveThrottle) ||
-         Speed < 100.f))
+        (bUseSimulationDrive
+            ? DirectionPlan.AllowsPropulsion() && SpeedLimitPlan.Valid &&
+                SpeedLimitPlan.ExcessCmPerSecond == 0.0 :
+         (FMath::Abs(EffectiveThrottle) < 0.01f ||
+          FMath::Sign(LongitudinalSpeed) == FMath::Sign(EffectiveThrottle) ||
+          Speed < 100.f)))
     {
+        if (!bArcade)
+        {
+            double motor = static_cast<double>(DriveForce) * EffectiveThrottle;
+            motor *= Surface.MotorMultiplier;
+            motor *= ImpactMotorScale;
+            motor *= EngineMotorScale;
+            motor *= GearPowerFactor;
+            const double totalRequest = motor *
+                (1.0 + (NitroDrive.Active ? CombinedBoost.NitroExtra : 0.0) +
+                    (DraftExtraForce > 0.0 ? DraftExtraForce : 0.0));
+            const double grip = static_cast<double>(GarageGrip) *
+                TireGripForces * Surface.LateralGripMultiplier *
+                CollisionDamage.LateralGripMultiplier();
+            // Combine inferred normal load and actually available
+            // driven probes as ceilings, never as two torque multipliers.
+            const double ContactAndLoadCeiling = bUseSimulationDrive
+                ? FMath::Min(Transfer.RearDriveScale, DriveDelivery.RearTractionLimit)
+                : Transfer.RearDriveScale;
+            const double RearTractionCeiling = bUseSimulationSurface
+                ? FMath::Min(ContactAndLoadCeiling,
+                    GroundContact.ContactTractionScale * FMath::Min(
+                        SimulationTires.RearGripRelativeCeiling,
+                        ThermalTires.RearGripRelativeCeiling))
+                : ContactAndLoadCeiling;
+            const auto Cap = latebrake::CalculateTractionLimitedPropulsion({
+                static_cast<double>(DeltaSeconds), static_cast<double>(Mass),
+                totalRequest, LateralForce.RightForce * ContactTractionScale,
+                grip, GroundContact.ContactTractionScale, RearTractionCeiling, false});
+            if (!Cap.Valid)
+            {
+                NeutralizeMotionWhenDrivingBlocked();
+                return;
+            }
+            // The same factor applies to base, nitro and draft force.
+            // Do not apply the estimated rear scale a second time.
+            GearPowerFactor *= static_cast<float>(Cap.ForceScale);
+        }
         Chassis->AddForce(Forward * DriveForce * EffectiveThrottle *
             static_cast<float>(Surface.MotorMultiplier) * ImpactMotorScale * EngineMotorScale * GearPowerFactor);
         // Preserve the baseline motor path; an active, human-only nitro
@@ -1260,12 +1584,24 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
                 static_cast<float>(Surface.MotorMultiplier) * ImpactMotorScale * EngineMotorScale * GearPowerFactor);
         }
     }
+    else if (bUseSimulationDrive)
+    {
+        if (DirectionPlan.Brake.ForwardForce != 0.0)
+        {
+            Chassis->AddForce(Forward * static_cast<float>(DirectionPlan.Brake.ForwardForce));
+        }
+    }
     else if (GroundContact.HasDriveContact && !bEffectiveBraking)
     {
-        // Opposite throttle acts as engine braking until the car slows.
+        // Preserve the Arcade and nonhuman engine-braking behavior.
         Chassis->AddForce(-Forward * LongitudinalSpeed * Mass *
             static_cast<float>(latebrake::FrameStableDampingRate(3.0, DeltaSeconds)) *
             ContactTractionScale);
+    }
+
+    if (SpeedLimitPlan.Phase == latebrake::SimulationSpeedPhase::SoftLimiting)
+    {
+        Chassis->AddForce(FVector(SpeedLimitPlan.ForceX, SpeedLimitPlan.ForceY, 0.0));
     }
 
     // Real planar resistance: low-speed coasting, increasing aero drag
@@ -1282,14 +1618,25 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
     Chassis->AddForce(Right *
         static_cast<float>(LateralForce.RightForce) *
         ContactTractionScale);
+    double SubmittedBrakeForce = 0.0;
     if (bEffectiveBraking && GroundContact.HasDriveContact)
     {
         // Physically sampled brake force, bounded to a credible approximate
         // contact-grip budget. This retains reverse braking and handbrake
         // slide handling but does not apply a speed-proportional hard stop.
-        Chassis->AddForce(Forward *
+        Chassis->AddForce(BrakeDirection *
             static_cast<float>(PhysicalBraking.ForwardForce) *
             ContactTractionScale);
+        if (AxleBrakePlan.Valid)
+            SubmittedBrakeForce = static_cast<double>(
+                static_cast<float>(PhysicalBraking.ForwardForce)) * ContactTractionScale;
+    }
+    if (AxleBrakePlan.Valid && !SimulationBrakes.CommitSubmitted(
+            AxleBrakePlan.Receipt, SubmittedBrakeForce))
+    {
+        // A submitted AddForce cannot be recalled. Unmatched bookkeeping
+        // must not supply modeled heat or pressure history to later frames.
+        (void)SimulationBrakes.RejectUnsubmitted(AxleBrakePlan.Receipt);
     }
     // Neutral throttle COASTS under the progressive road load and Chaos
     // baseline damping. It is not an implicit service-brake command.
@@ -1303,7 +1650,7 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
     const float TurnTorque = BrakeProfile.HandbrakeActive
         ? (bArcade ? 21000000.f : 14000000.f) *
               AssistedSteering * SteeringAuthority * SteerDirection
-        : static_cast<float>(PlannedYaw.TorqueZ);
+        : static_cast<float>(PlannedYaw.TorqueZ * SteeringBudgetFactor);
     // Decorative wheels track real forward chassis motion, including
     // reverse, using the same bounded speed-sensitive visual steering.
     UpdateWheelVisuals(static_cast<double>(DeltaSeconds),
@@ -1312,7 +1659,12 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
     Chassis->AddTorqueInRadians(FVector(
         0.f, 0.f, TurnTorque * ContactTractionScale));
 
-    const float ActiveSpeedCap = MaxSpeed * CurrentNitroSpeedCapScale;
+    // Local Simulation speed limits now act through qualified longitudinal
+    // force only. Retain the legacy hard caps verbatim for Arcade/rivals.
+    if (bUseSimulationDrive)
+    {
+        return;
+    }
     if (Speed > ActiveSpeedCap)
     {
         const FVector Limited = FlatVelocity.GetClampedToMaxSize(ActiveSpeedCap);
@@ -1851,6 +2203,7 @@ void ALatebrakeCarPawn::TouchPressed(ETouchIndex::Type FingerIndex, FVector Loca
             {
                 TouchPit.Clear();
                 PitService.Suspend();
+                SimulationPit.Suspend();
             }
             // Removing ownership must also zero any still-smoothed output
             // from the canceled finger before the next physics frame.
@@ -1881,6 +2234,7 @@ void ALatebrakeCarPawn::ApplyTouch(ETouchIndex::Type FingerIndex,
         TouchDrive.Clear();
         TouchPit.Clear();
         PitService.Suspend();
+        SimulationPit.Suspend();
         SmoothedThrottle = 0.f;
         SmoothedSteering = 0.f;
         return;
@@ -1898,6 +2252,7 @@ void ALatebrakeCarPawn::ApplyTouch(ETouchIndex::Type FingerIndex,
     {
         TouchPit.Clear();
         PitService.Suspend();
+        SimulationPit.Suspend();
     }
     const latebrake::TouchControlLayout Layout =
         latebrake::CalculateTouchControlLayout(Width, Height);
@@ -1908,6 +2263,7 @@ void ALatebrakeCarPawn::ApplyTouch(ETouchIndex::Type FingerIndex,
         TouchDrive.Clear();
         TouchPit.Clear();
         PitService.Suspend();
+        SimulationPit.Suspend();
         SmoothedThrottle = 0.f;
         SmoothedSteering = 0.f;
         return;
@@ -1922,6 +2278,7 @@ void ALatebrakeCarPawn::ApplyTouch(ETouchIndex::Type FingerIndex,
         {
             TouchPit.Clear();
             PitService.Suspend();
+            SimulationPit.Suspend();
         }
         return;
     }
@@ -1950,6 +2307,7 @@ void ALatebrakeCarPawn::ApplyTouch(ETouchIndex::Type FingerIndex,
         NeutralizeMotionWhenDrivingBlocked();
         TouchPit.Clear();
         PitService.Suspend();
+        SimulationPit.Suspend();
         if (latebrake::CanResumeFocusSuspendedRaceFromTouch(
                 bAllowAcquire, Region))
         {
@@ -1964,6 +2322,7 @@ void ALatebrakeCarPawn::ApplyTouch(ETouchIndex::Type FingerIndex,
         TouchDrive.Clear();
         TouchPit.Clear();
         PitService.Suspend();
+        SimulationPit.Suspend();
         if (bAllowAcquire)
         {
             if (Region == latebrake::TouchControl::Restart) MenuDetailsPrevious();
@@ -1984,6 +2343,7 @@ void ALatebrakeCarPawn::ApplyTouch(ETouchIndex::Type FingerIndex,
         TouchDrive.Clear();
         TouchPit.Clear();
         PitService.Suspend();
+        SimulationPit.Suspend();
         if (bAllowAcquire && Region == latebrake::TouchControl::Pause)
         {
             TogglePause();
@@ -2004,6 +2364,7 @@ void ALatebrakeCarPawn::ApplyTouch(ETouchIndex::Type FingerIndex,
         if (bWasPitOwner && !TouchPit.IsHeld())
         {
             PitService.Suspend();
+            SimulationPit.Suspend();
         }
         return;
     }
@@ -2102,6 +2463,7 @@ void ALatebrakeCarPawn::TouchReleased(ETouchIndex::Type FingerIndex, FVector Loc
     {
         TouchPit.Release(FingerId);
         PitService.Suspend();
+        SimulationPit.Suspend();
     }
     TouchPresses.Release(FingerId);
 }
@@ -2360,12 +2722,40 @@ void ALatebrakeCarPawn::UpgradeGarageGrip()
 
 void ALatebrakeCarPawn::SelectArcade()
 {
-    HandlingMode = ELatebrakeHandlingMode::Arcade;
+    if (HandlingMode != ELatebrakeHandlingMode::Arcade)
+    {
+        LateralGripResponse.Suspend();
+        SimulationBrakes.Suspend();
+        SimulationDrive.Suspend();
+        DirectionChange.Suspend();
+        SpeedAuthority.Suspend();
+        SimulationSurface.Suspend();
+        TireThermal.Suspend();
+        SteeringGripController.Suspend();
+        BrakeGradeController.Suspend();
+        SimulationPit.Suspend();
+        PitService.Suspend();
+        HandlingMode = ELatebrakeHandlingMode::Arcade;
+    }
 }
 
 void ALatebrakeCarPawn::SelectSimulation()
 {
-    HandlingMode = ELatebrakeHandlingMode::SimulationInspired;
+    if (HandlingMode != ELatebrakeHandlingMode::SimulationInspired)
+    {
+        LateralGripResponse.Suspend();
+        SimulationBrakes.Suspend();
+        SimulationDrive.Suspend();
+        DirectionChange.Suspend();
+        SpeedAuthority.Suspend();
+        SimulationSurface.Suspend();
+        TireThermal.Suspend();
+        SteeringGripController.Suspend();
+        BrakeGradeController.Suspend();
+        SimulationPit.Suspend();
+        PitService.Suspend();
+        HandlingMode = ELatebrakeHandlingMode::SimulationInspired;
+    }
 }
 
 void ALatebrakeCarPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)

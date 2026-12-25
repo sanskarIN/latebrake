@@ -1569,7 +1569,8 @@ add_test(NAME RivalDirectionalGate COMMAND
 # The rival may only finish a checkpoint after a forward plane crossing,
 # never when its generic waypoint planner reaches a radial stop distance.
 add_executable(latebrake_rival_gate_run_through_tests
-    RivalGateRunThroughTests.cpp)
+    RivalGateRunThroughTests.cpp
+    ../../Source/Latebrake/Private/AI/RivalBendLineStrategy.cpp)
 target_include_directories(latebrake_rival_gate_run_through_tests PRIVATE
     ../../Source/Latebrake/Public)
 target_compile_features(latebrake_rival_gate_run_through_tests PRIVATE cxx_std_20)
@@ -3056,3 +3057,88 @@ add_latebrake_portable_research_test(ControlsPersistence)
 add_latebrake_portable_research_test(ControlsReliabilityDiagnostics)
 add_latebrake_portable_research_test(ControlsRoutingSafety)
 add_latebrake_portable_research_test(ControlsSystemIntegration)
+
+# Independent proof of service axle receipt and pressure behavior.
+# Link the engine-neutral production translation unit; no Unreal mocks.
+add_latebrake_portable_research_test(SimulationAxleBrakes)
+target_sources(latebrake_research_SimulationAxleBrakes PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationAxleBrakes.cpp)
+
+# Simulation rival pass-return tests link the actual portable policy.
+add_latebrake_portable_research_test(RivalPassReturnStrategy)
+target_sources(latebrake_research_RivalPassReturnStrategy PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalPassReturnStrategy.cpp)
+
+# Portable drivetrain tests run the actual drive-delivery translation unit.
+add_latebrake_portable_research_test(SimulationDriveDelivery)
+target_sources(latebrake_research_SimulationDriveDelivery PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationDriveDelivery.cpp)
+
+# Engine-neutral rival route preview; exercise actual production pacing code.
+add_latebrake_portable_research_test(RivalRoutePacePreview)
+target_sources(latebrake_research_RivalRoutePacePreview PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalRoutePacePreview.cpp)
+
+# Exercise only authored source/projection behavior; the Chaos pawn is separate.
+add_latebrake_portable_research_test(SimulationSurfaceResponse)
+target_sources(latebrake_research_SimulationSurfaceResponse PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationSurfaceResponse.cpp
+    ../../Source/Latebrake/Private/Vehicles/SimulationAxleBrakes.cpp)
+
+# Report actual provider behaviour; no mocks substitute for local headway.
+add_latebrake_portable_research_test(RivalLocalHeadway)
+target_sources(latebrake_research_RivalLocalHeadway PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalLocalHeadway.cpp)
+
+# Modeled thermal network plus real accepted footprint. Neither source
+# imports Unreal, and these tests confer no wheel or measured heat authority.
+add_latebrake_portable_research_test(SimulationTireThermal)
+target_sources(latebrake_research_SimulationTireThermal PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationTireThermal.cpp
+    ../../Source/Latebrake/Private/Vehicles/SimulationSurfaceResponse.cpp)
+
+# Compile the actual measured-lateral-intent provider, never a substitute.
+add_latebrake_portable_research_test(RivalPassIntentArbiter)
+target_sources(latebrake_research_RivalPassIntentArbiter PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalPassIntentArbiter.cpp)
+
+# Test measured front steering authority with the actual production solver.
+add_latebrake_portable_research_test(SimulationSteeringAuthority)
+target_sources(latebrake_research_SimulationSteeringAuthority PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationSteeringAuthority.cpp)
+
+# Portable brake tangent tests link the measured grade adapter.
+add_latebrake_portable_research_test(SimulationBrakeGrade)
+target_sources(latebrake_research_SimulationBrakeGrade PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationBrakeGrade.cpp)
+
+# Run the production authored-bay courtesy provider without Unreal.
+add_latebrake_portable_research_test(RivalPitMergeCourtesy)
+target_sources(latebrake_research_RivalPitMergeCourtesy PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalPitMergeCourtesy.cpp)
+
+# Compile the production opponent-placement continuity gate.
+add_latebrake_portable_research_test(RivalOpponentEpoch)
+target_sources(latebrake_research_RivalOpponentEpoch PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalOpponentEpoch.cpp)
+
+# Direction uses the same admitted rear contact helper as drive delivery.
+add_latebrake_portable_research_test(SimulationDirectionChange)
+target_sources(latebrake_research_SimulationDirectionChange PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationDirectionChange.cpp
+    ../../Source/Latebrake/Private/Vehicles/SimulationDriveDelivery.cpp)
+
+# Compile actual authored shallow road-edge reentry provider.
+add_latebrake_portable_research_test(RivalRoadEdgeReentry)
+target_sources(latebrake_research_RivalRoadEdgeReentry PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalRoadEdgeReentry.cpp)
+
+# Compile the real guarded turn transition provider in portable fixtures.
+add_latebrake_portable_research_test(RivalVerifiedTurnHandoff)
+target_sources(latebrake_research_RivalVerifiedTurnHandoff PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalVerifiedTurnHandoff.cpp)
+
+# Compile the neutral finish-plane provider without the Unreal runtime.
+add_latebrake_portable_research_test(RivalFinishClearance)
+target_sources(latebrake_research_RivalFinishClearance PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalFinishClearance.cpp)

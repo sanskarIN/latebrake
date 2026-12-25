@@ -2,6 +2,18 @@
 
 #include "CoreMinimal.h"
 #include "AI/RivalRouteProgress.h"
+#include "AI/RivalRejoinPace.h"
+#include "AI/RivalGateReapproach.h"
+#include "AI/RivalBendLineStrategy.h"
+#include "AI/RivalPassReturnStrategy.h"
+#include "AI/RivalRoutePacePreview.h"
+#include "AI/RivalLocalHeadway.h"
+#include "AI/RivalPassIntentArbiter.h"
+#include "AI/RivalPitMergeCourtesy.h"
+#include "AI/RivalOpponentEpoch.h"
+#include "AI/RivalVerifiedTurnHandoff.h"
+#include "AI/RivalFinishClearance.h"
+#include "AI/RivalRoadEdgeReentry.h"
 #include "Racing/CheckpointMotionTrace.h"
 #include "AI/RivalFollowingBrakeHold.h"
 #include "AI/RivalGripPace.h"
@@ -40,11 +52,27 @@ public:
     bool HasCompletedRoute() const { return Route.IsFinished(); }
 
 private:
+    void ResetOpponentTrafficMemory();
+    void ApplyFinishClearance(float DeltaSeconds, bool bRaceStillOpen);
     // Read the GameMode's authoritative pause/menu/restart epoch even
     // when paused Unreal actor ticks never executed the not-ready guard.
     uint64 LastQualifiedSessionRevision = 0;
     bool bHasQualifiedSessionRevision = false;
     latebrake::RivalRouteProgress Route{4, 3};
+    latebrake::RivalRejoinPace RejoinPace;
+    latebrake::RivalGateReapproach GateReapproach;
+    latebrake::RivalBendLineStrategy BendLineStrategy;
+    latebrake::RivalPassReturnStrategy PassReturn;
+    latebrake::RivalRoutePacePreview RoutePacePreview;
+    latebrake::RivalLocalHeadway LocalHeadway;
+    latebrake::RivalPassIntentArbiter PassIntent;
+    latebrake::RivalPitMergeCourtesy PitMergeCourtesy;
+    latebrake::RivalOpponentEpoch OpponentEpoch;
+    latebrake::RivalVerifiedTurnHandoff VerifiedTurnHandoff;
+    latebrake::RivalFinishClearance FinishClearance;
+    latebrake::RivalRoadEdgeReentry RoadEdgeReentry;
+    uint64 OpponentEpochSequence = 0;
+    uint64 HeadwayObservationSequence = 0;
     latebrake::CheckpointMotionTrace RivalGateTrace;
     latebrake::RivalFollowingBrakeHold FollowingBrakeHold;
     latebrake::RivalGripPace GripPace;

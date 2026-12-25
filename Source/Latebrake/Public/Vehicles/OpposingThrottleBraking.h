@@ -8,6 +8,8 @@ namespace latebrake
 // Opposing accelerator/reverse demand brakes the existing rigid-body
 // drivetrain before changing travel direction. This is a bounded rear-axle
 // approximation, not a simulated gearbox or per-wheel engine-brake solver.
+inline constexpr double TypicalOpposingThresholdCmPerSecond = 100.0;
+inline constexpr double MinOpposingThresholdCmPerSecond = 45.0;
 inline constexpr double ArcadeOpposingThrottleDeceleration = 650.0;
 inline constexpr double SimulationOpposingThrottleDeceleration = 750.0;
 
@@ -40,9 +42,13 @@ struct OpposingThrottleBrakeOutput final
 };
 
 inline OpposingThrottleBrakeOutput CalculateOpposingThrottleBraking(
-    const OpposingThrottleBrakeSample& s) noexcept
+    const OpposingThrottleBrakeSample& s,
+    double oppositeThreshold = TypicalOpposingThresholdCmPerSecond) noexcept
 {
-    if (!std::isfinite(s.DeltaSeconds) || s.DeltaSeconds <= 0.0 ||
+    if (!std::isfinite(oppositeThreshold) ||
+        oppositeThreshold < MinOpposingThresholdCmPerSecond ||
+        oppositeThreshold > TypicalOpposingThresholdCmPerSecond ||
+        !std::isfinite(s.DeltaSeconds) || s.DeltaSeconds <= 0.0 ||
         s.DeltaSeconds > 0.10 ||
         !std::isfinite(s.ForwardCmPerSecond) ||
         !std::isfinite(s.PlanarCmPerSecond) ||
@@ -68,11 +74,12 @@ inline OpposingThrottleBrakeOutput CalculateOpposingThrottleBraking(
     // 2,000 cm/s of lateral velocity but almost no forward motion. Using
     // planar speed incorrectly marks either pedal as an opposing brake,
     // discarding motor authority with zero useful deceleration. Preserve
-    // the original 100 cm/s near-stop allowance along the actual drive axis.
+    // the default 100 cm/s near-stop allowance along the actual drive axis.
+    // A stateful local controller can use a bounded smaller stop window.
     // Neutral input coasts; service/handbrake always takes precedence.
     out.OpposingThrottle = !s.EffectiveBrakeHeld &&
         std::abs(s.EffectiveThrottle) >= 0.01 &&
-        std::abs(s.ForwardCmPerSecond) >= 100.0 &&
+        std::abs(s.ForwardCmPerSecond) >= oppositeThreshold &&
         s.ForwardCmPerSecond * s.EffectiveThrottle < 0.0;
     if (!out.OpposingThrottle || s.RearTractionScale <= 1.0e-6)
     {
