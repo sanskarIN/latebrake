@@ -128,6 +128,115 @@ void SelectedGearAndReleasedInputs()
     auto invalidGear = Frame(.04, 200.0, 1.0, 5);
     Check(!delivery.Advance(invalidGear).Valid, "unknown gear must fail closed");
 }
+void StraddledSelectorAndDriveClock()
+{
+    AutomaticTransmission oneBox;
+    AutomaticTransmission splitBox;
+    SimulationDriveDelivery one;
+    SimulationDriveDelivery split;
+    const auto withActualSelector = [](AutomaticTransmission& box,
+        SimulationDriveDelivery& model, double dt)
+    {
+        auto sample = Frame(dt, 1600.0, .9);
+        sample.SelectedGear = box.Advance({dt, 1600.0, .9, 6500.0, false, true});
+        return model.Advance(sample);
+    };
+
+    for (double dt : {.03, .10, .04})
+    {
+        const auto a = withActualSelector(oneBox, one, dt);
+        const auto b = withActualSelector(splitBox, split, dt);
+        Check(a.Phase == SimulationDrivePhase::ShiftOpen &&
+            b.Phase == SimulationDrivePhase::ShiftOpen &&
+            a.DeliveryFactor == 0.0 && b.DeliveryFactor == 0.0,
+            "seed both models from the actual authoritative open-shift sequence");
+    }
+    const auto whole = withActualSelector(oneBox, one, .10);
+    const auto splitOpen = withActualSelector(splitBox, split, .04);
+    const auto splitClosed = withActualSelector(splitBox, split, .06);
+    Check(whole.Phase == SimulationDrivePhase::ShiftRecoupling &&
+        splitOpen.DeliveryFactor == 0.0 &&
+        splitClosed.Phase == SimulationDrivePhase::ShiftRecoupling,
+        "shift boundary opens no torque even if selector bool ends precisely there");
+    Check(std::abs(whole.CoupledIntervalSeconds - .06) < 1.e-9 &&
+        std::abs(splitClosed.CoupledIntervalSeconds - .06) < 1.e-9 &&
+        std::abs(whole.EndCoupling - splitClosed.EndCoupling) < 1.e-9 &&
+        std::abs(whole.ModeledEngineRpm - splitClosed.ModeledEngineRpm) < 1.e-8 &&
+        std::abs(.10 * whole.DeliveryFactor - .06 * splitClosed.DeliveryFactor) < 1.e-9 &&
+        std::abs(.10 * whole.MeanCoupling - .06 * splitClosed.MeanCoupling) < 1.e-9,
+        "mixed tick and split witness agree in endpoint, virtual rpm and integrated torque budget");
+    CheckBounded(whole);
+}
+
+void ShiftReceiptPriorityAndMissingWitness()
+{
+    auto open = Frame(.06, 1600.0, .8, 2, 15u, true);
+    open.SelectedGear.HasShiftInterval = true;
+    open.SelectedGear.ShiftOpenSeconds = .06;
+    auto tail = Frame(.10, 1600.0, .8, 2);
+    tail.SelectedGear.HasShiftInterval = true;
+    tail.SelectedGear.ShiftOpenSeconds = .04;
+
+    SimulationDriveDelivery model;
+    const auto noWitness = model.Advance(tail);
+    Check(noWitness.Valid && noWitness.DeliveryFactor == 0.0 &&
+        noWitness.CoupledIntervalSeconds == 0.0,
+        "an isolated selector tail cannot retroactively attest previous clutch/contact state");
+
+    model.Suspend();
+    model.Advance(open);
+    auto newContact = tail;
+    newContact.Contact.Probes[2] = {};
+    const auto changed = model.Advance(newContact);
+    Check(changed.Valid && changed.DeliveryFactor == 0.0 &&
+        changed.CoupledIntervalSeconds == 0.0,
+        "changed driven contact cannot inherit an earlier loaded open episode");
+
+    model.Suspend();
+    model.Advance(open);
+    auto priority = tail;
+    priority.Braking = true;
+    auto result = model.Advance(priority);
+    Check(result.Phase == SimulationDrivePhase::Braking && result.DeliveryFactor == 0.0,
+        "service brake wins even when selector reports a valid closed tail");
+
+    model.Suspend();
+    model.Advance(open);
+    priority = tail;
+    priority.EffectiveThrottle = 0.0;
+    result = model.Advance(priority);
+    Check(result.Phase == SimulationDrivePhase::Uncoupled && result.DeliveryFactor == 0.0,
+        "released throttle does not inherit power from a timed selector transition");
+
+    model.Suspend();
+    model.Advance(open);
+    priority = tail;
+    priority.EffectiveThrottle = -.8;
+    result = model.Advance(priority);
+    Check(result.Phase == SimulationDrivePhase::DirectionInterlock && result.DeliveryFactor == 0.0,
+        "opposed direction owns zero drive ahead of any certified tail");
+
+    model.Suspend();
+    auto oldNeutral = open;
+    oldNeutral.EffectiveThrottle = 0.0;
+    model.Advance(oldNeutral);
+    result = model.Advance(tail);
+    Check(result.Valid && result.DeliveryFactor == 0.0 &&
+        result.CoupledIntervalSeconds == 0.0,
+        "a late throttle after a coasting shift cannot retroactively qualify powered tail time");
+
+    auto invalid = tail;
+    invalid.SelectedGear.ShiftOpenSeconds = .11;
+    Check(!model.Advance(invalid).Valid, "cut longer than actual tick closes invalid authority");
+    invalid = open;
+    invalid.SelectedGear.ShiftOpenSeconds = .02;
+    Check(!model.Advance(invalid).Valid,
+        "selector still in shift cannot also grant a partial timed drive interval");
+    invalid = tail;
+    invalid.SelectedGear.ShiftOpenSeconds = std::numeric_limits<double>::quiet_NaN();
+    Check(!model.Advance(invalid).Valid && !model.Readout().Valid,
+        "nonfinite selector timing clears the live report");
+}
 } // namespace
 
 int main()
@@ -135,6 +244,8 @@ int main()
     ContactOnlyConstrainsDrive();
     TimedLaunchAndDirection();
     SelectedGearAndReleasedInputs();
+    StraddledSelectorAndDriveClock();
+    ShiftReceiptPriorityAndMissingWitness();
     std::cout << "Simulation drivetrain: measured support, launch, gear, and invalid inputs passed.\n";
     return EXIT_SUCCESS;
 }

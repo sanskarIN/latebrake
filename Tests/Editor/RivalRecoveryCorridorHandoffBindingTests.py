@@ -36,7 +36,7 @@ class RivalRecoveryCorridorHandoffBindingTests(unittest.TestCase):
         order = ("YieldRivalToPlayer(", "FollowingBrakeHold.Apply(", "ResolveRivalPassTraffic(",
                  "RoadEdgeReentry.Apply(", "RearCourtesy.Apply(", "JunctionConflictPace.Apply(",
                  "RecoveryCorridorHandoff.Apply(", "ReentrySupport.QualifiedProbes >= 2 &&",
-                 "FollowingCommand = RecoveryCorridor.Command", "ModerateRivalYawRate(",
+                 "OncomingYield.Apply(RecoveryCorridor.Command", "ModerateRivalYawRate(",
                  "SpinThrottleGuard.Apply(", "RejoinPace.Apply(",
                  "static_cast<float>(RecoveryCorridor.PositiveThrottleCeiling)",
                  "SetAutonomousControls(static_cast<float>(SafeSpinCommand.Throttle)")
