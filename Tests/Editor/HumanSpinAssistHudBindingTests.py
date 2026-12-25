@@ -31,13 +31,14 @@ class HumanSpinAssistHudBindingTests(unittest.TestCase):
         markers = [
             "!IsRacePhysicsReady()",
             "const FVector Velocity = Chassis->GetPhysicsLinearVelocity();",
-            "StabilizeCornerThrottle(",
             "GetPhysicsAngularVelocityInRadians()",
+            "StabilizeCornerThrottle(",
             "ModerateHumanSpinThrottle(",
             "SpinAssist.Observe({",
             "NitroBoost.Step(",
             "AllocateArcadeBoost(",
-            "Chassis->AddForce(Forward * DriveForce * EffectiveThrottle *",
+            "const FVector BaseMotorForce = Forward * DriveForce * EffectiveThrottle *",
+            "Chassis->AddForce(BaseMotorForce);",
         ]
         indices = [tick.index(m) for m in markers]
         self.assertEqual(indices, sorted(indices))
