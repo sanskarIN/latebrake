@@ -67,6 +67,7 @@ void ALatebrakeRivalCar::ApplyDriverHandlingTransition(
     GridLaunchExposure.Reset();
     RecoveryCorridorHandoff.Reset();
     OncomingYield.Reset();
+    ObservedSectorPace.Reset();
     VerifiedTurnHandoff.Reset();
     GateReapproach.Reset();
     RoutePacePreview.Reset();
@@ -94,6 +95,7 @@ void ALatebrakeRivalCar::ResetPilot()
     GridLaunchExposure.Reset();
     RecoveryCorridorHandoff.Reset();
     OncomingYield.Reset();
+    ObservedSectorPace.Reset();
     RejoinPace.Reset();
     RivalGateTrace.Reset();
     GateReapproach.Reset();
@@ -133,6 +135,7 @@ void ALatebrakeRivalCar::ConfigurePilot(int32 CheckpointCount, int32 RequiredLap
     GridLaunchExposure.Reset();
     RecoveryCorridorHandoff.Reset();
     OncomingYield.Reset();
+    ObservedSectorPace.Reset();
     RejoinPace.Reset();
     RivalGateTrace.Reset();
     GateReapproach.Reset();
@@ -247,6 +250,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         GridLaunchExposure.Reset();
         RecoveryCorridorHandoff.Reset();
         OncomingYield.Reset();
+        ObservedSectorPace.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -287,6 +291,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         GridLaunchExposure.Reset();
         RecoveryCorridorHandoff.Reset();
         OncomingYield.Reset();
+        ObservedSectorPace.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -328,6 +333,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         GridLaunchExposure.Reset();
         RecoveryCorridorHandoff.Reset();
         OncomingYield.Reset();
+        ObservedSectorPace.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -377,6 +383,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         GridLaunchExposure.Reset();
         RecoveryCorridorHandoff.Reset();
         OncomingYield.Reset();
+        ObservedSectorPace.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -496,6 +503,11 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         PitMergeCourtesy.Reset();
         // Only the physical directional gate trace can trigger this call.
         Mode->ObserveRivalVerifiedGate();
+        ObservedSectorPace.OnVerifiedBoundary({
+            Next, Route.GetNextWaypoint(), static_cast<uint64>(GFrameCounter),
+            Mode->GetRace().GetElapsedSeconds(), {CurrentSessionRevision, GetTeleportRevision()},
+            bSimulationTraffic
+        });
         VerifiedTurnHandoff.OnVerifiedGate(Next, Route.GetNextWaypoint());
     }
 
@@ -510,6 +522,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         GridLaunchExposure.Reset();
         RecoveryCorridorHandoff.Reset();
         OncomingYield.Reset();
+        ObservedSectorPace.Reset();
         RivalGateTrace.Reset();
         GateReapproach.Reset();
         BendLineStrategy.Reset();
@@ -562,6 +575,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         GridLaunchExposure.Reset();
         RecoveryCorridorHandoff.Reset();
         OncomingYield.Reset();
+        ObservedSectorPace.Reset();
         RejoinPace.Reset();
         RivalGateTrace.Reset();
         GateReapproach.Reset();
@@ -1032,6 +1046,34 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         bCourtesyPriorityBlocked || RearCourtesy.OwnsLane() ||
             bPreviousObstruction || Landing.PositiveThrottleMemoryCeiling < 1.0
     });
+    // Distinguish ordinary route braking (part of clean pace) from traffic,
+    // relocation and other tactical compromises. Never calibrate against a
+    // compromised or counter-steered pass; this clock is read-only.
+    const bool bObservedSectorBusy = !bAllowOpponentTactics || !bPlayerReady ||
+        FollowingBrakeHold.GetRemainingSeconds() > 0.0 || Passing.Passing ||
+        bCommittedPass || Reapproach.Reapproaching || PassResolution.AbortPassing ||
+        RearCourtesy.OwnsLane() || RecoveryCorridorHandoff.OwnsPlacement() ||
+        OncomingYield.OwnsLane() || bPreviousObstruction ||
+        RoadEdge.Status == latebrake::RoadEdgeReentryStatus::Reentering ||
+        RoadEdge.Status == latebrake::RoadEdgeReentryStatus::Settling ||
+        RoadEdge.Status == latebrake::RoadEdgeReentryStatus::TrafficBlocked ||
+        TrafficCommand.Throttle + 1.0e-6 < HeadwayCommand.Throttle ||
+        HeadwayCommand.Throttle + 1.0e-6 < SafePassCommand.Throttle ||
+        (TrafficCommand.Brake && !HeadwayCommand.Brake) ||
+        JunctionPaced.Throttle + 1.0e-6 < ObstructionPaced.Throttle ||
+        Landing.PositiveThrottleMemoryCeiling < 1.0 ||
+        GridLaunch.PositiveThrottleCeiling < 1.0;
+    const auto SectorPace = ObservedSectorPace.Apply(GridLaunch.Command, {
+        Route.GetNextWaypoint(), static_cast<uint64>(GFrameCounter),
+        {CurrentSessionRevision, GetTeleportRevision()}, Mode->GetRace().GetElapsedSeconds(),
+        static_cast<double>(DeltaSeconds),
+        {{Position.X, Position.Y}, FMath::RadiansToDegrees(Heading)}, {Velocity.X, Velocity.Y},
+        BrakeForecast.SafeDecelerationCmPerSecondSquared, bSimulationTraffic,
+        ReentrySupport.Live && ReentrySupport.QualifiedProbes >= 2 && PassSample.Paved &&
+            bCornerPhysicsQualified, bObservedSectorBusy
+    });
+    CapAutonomousForwardThrottleHistory(
+        static_cast<float>(SectorPace.PositiveThrottleCeiling));
     CapAutonomousForwardThrottleHistory(
         static_cast<float>(Oncoming.PositiveThrottleCeiling));
     CapAutonomousForwardThrottleHistory(
@@ -1040,7 +1082,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         static_cast<float>(GridLaunch.PositiveThrottleCeiling));
     CapAutonomousForwardThrottleHistory(
         static_cast<float>(Landing.PositiveThrottleMemoryCeiling));
-    const auto SafeSpinCommand = GridLaunch.Command;
+    const auto SafeSpinCommand = SectorPace.Command;
     SetAutonomousControls(static_cast<float>(SafeSpinCommand.Throttle),
                           static_cast<float>(SafeSpinCommand.Steering),
                           SafeSpinCommand.Brake);

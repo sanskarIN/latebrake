@@ -3218,3 +3218,9 @@ add_latebrake_portable_research_test(RivalOncomingYield)
 target_sources(latebrake_research_RivalOncomingYield PRIVATE
     ../../Source/Latebrake/Private/AI/RivalOncomingCorridor.cpp
     ../../Source/Latebrake/Private/AI/RivalOncomingYield.cpp)
+
+# Compile verified gate-to-gate speed history and its optional metering.
+add_latebrake_portable_research_test(RivalObservedSectorPace)
+target_sources(latebrake_research_RivalObservedSectorPace PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalSectorPaceHistory.cpp
+    ../../Source/Latebrake/Private/AI/RivalObservedSectorPace.cpp)
