@@ -164,6 +164,38 @@ int main()
             !drive(1000.0, 1.0, 0.05, 6500.0, true, false).Valid,
             "frame hitch, bad input, cap and ineligible gameplay are denied");
 
+    // The shared selector exposes actual leading open time without
+    // retuning the shared gear/shift or old Arcade propulsion behavior.
+    for (bool arcade : {false, true})
+    {
+        box.Reset();
+        auto open = drive(1600.0, 1.0, .03, 6500.0, arcade);
+        Require(open.HasShiftInterval && Near(open.ShiftOpenSeconds, .03) &&
+                open.Shifting && Near(open.PropulsionFactor, .98 * .22),
+                "newly selected shift owns the whole reported tick");
+        const auto hold = drive(1600.0, 1.0, .10, 6500.0, arcade);
+        Require(hold.Gear == 2 && hold.Shifting && Near(hold.ShiftOpenSeconds, .10),
+                "selector does not guess a drive tail before actual timer expiry");
+        const auto crossing = drive(1600.0, 1.0, .10, 6500.0, arcade);
+        Require(crossing.Gear == 2 && !crossing.Shifting &&
+                Near(crossing.ShiftOpenSeconds, .08) && Near(crossing.PropulsionFactor, .98),
+                "straddled timer emits actual partial cut without retuning legacy propulsion");
+        const auto closed = drive(1600.0, 1.0, .02, 6500.0, arcade);
+        Require(!closed.Shifting && Near(closed.ShiftOpenSeconds, 0.0),
+                "closed steady frame does not retain a previous interval");
+
+        box.Reset();
+        drive(1600.0, 1.0, .03, 6500.0, arcade);
+        drive(1600.0, 1.0, .10, 6500.0, arcade);
+        const auto chain = drive(3300.0, 1.0, .10, 6500.0, arcade);
+        Require(chain.Gear == 3 && chain.Shifting && Near(chain.ShiftOpenSeconds, .10),
+                "a newly chained gear cannot reuse the old shift's drive tail");
+        const auto invalidFrame = drive(1600.0, 1.0, .50, 6500.0, arcade);
+        Require(!invalidFrame.Valid && !invalidFrame.HasShiftInterval &&
+                invalidFrame.ShiftOpenSeconds == 0.0,
+                "invalid or suspended selector clears all timing receipts");
+    }
+
     box.Reset();
     for (int i = 0; i < 3000; ++i)
     {
