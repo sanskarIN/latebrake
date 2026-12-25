@@ -268,13 +268,30 @@ int main()
             "maneuvering below the threshold retains previous damping exactly");
     const auto nearThreshold = request(1.0/60.0, 450.001, 15.0);
     const auto blended = response.Observe(nearThreshold);
+    const double nearTarget = std::abs(nearThreshold.SteadyGrip.RightForce);
+    // The smoothstep deviation scales with force, not a fixed force tolerance.
+    const double nearProgress =
+        (nearThreshold.ForwardCmPerSecond - LateralRelaxationMinimumSpeedCmPerSecond) /
+        (LateralRelaxationFullSpeedCmPerSecond - LateralRelaxationMinimumSpeedCmPerSecond);
+    const double nearBlend = nearProgress * nearProgress * (3.0 - 2.0 * nearProgress);
+    const double nearDeviation = nearTarget - std::abs(blended.RightForce);
     Require(blended.Valid && blended.RelaxationApplied &&
-            Near(blended.RightForce, nearThreshold.SteadyGrip.RightForce, 1.0e-6),
-            "walking-speed threshold does not introduce a step in force");
-    const auto handbrake = request(1.0/60.0, 2400.0, 1800.0, 1.0, 0.0, true);
-    const auto slide = response.Observe(handbrake);
+            std::signbit(blended.RightForce) == std::signbit(nearThreshold.SteadyGrip.RightForce) &&
+            nearDeviation > 0.0 &&
+            nearDeviation <= nearTarget * (nearBlend + 4.0e-16),
+            "walking-speed threshold attenuates by at most the smooth blend");
+    const auto midpoint = request(1.0/60.0, 725.0, 15.0);
+    TransientLateralGrip midpointResponse;
+    const auto mid = midpointResponse.Observe(midpoint);
+    const double midStep = 725.0 * midpoint.DeltaSeconds / LateralRelaxationLengthCm;
+    const double midMean = 1.0 + std::expm1(-midStep) / midStep;
+    Require(mid.Valid && mid.RelaxationApplied &&
+            Near(mid.RightForce, midpoint.SteadyGrip.RightForce * (0.5 + 0.5 * midMean), 1.0e-8),
+            "halfway speed blends steady and transient force equally");
+    const auto transientHandbrake = request(1.0/60.0, 2400.0, 1800.0, 1.0, 0.0, true);
+    const auto slide = response.Observe(transientHandbrake);
     Require(slide.Valid && !slide.RelaxationApplied &&
-            slide.RightForce == handbrake.SteadyGrip.RightForce,
+            slide.RightForce == transientHandbrake.SteadyGrip.RightForce,
             "handbrake retains existing slide dynamics");
 
     auto air = firstFrame;
