@@ -36,7 +36,7 @@ class UnrealAndroidPitTouchBindingTests(unittest.TestCase):
     def test_pit_hold_is_authorized_by_real_chassis_service(self):
         self.assertIn('UI/TouchPitHold.h', self.header)
         self.assertIn("latebrake::TouchPitHold TouchPit;", self.header)
-        observe = self.car.split("if (PitService.Observe({", 1)[1].split("}))", 1)[0]
+        observe = self.car.split("PitServiceObservation PitSample{", 1)[1].split("};", 1)[0]
         self.assertIn("(bPitServiceHeld || TouchPit.IsHeld())", observe)
         self.assertIn("Mode->HasLocalPlayerDriver()", observe)
         self.assertIn("bPitNeedsService", observe)
@@ -50,7 +50,7 @@ class UnrealAndroidPitTouchBindingTests(unittest.TestCase):
         self.assertIn("IsRacePhysicsReady()", touch)
 
     def test_interruptions_cancel_without_stealing_pedal_owners(self):
-        self.assertIn("PitService.Reset(); bPitServiceHeld = false; TouchPit.Clear();", self.header)
+        self.assertIn("PitService.Reset(); SimulationPit.Reset(); bPitServiceHeld = false; TouchPit.Clear();", self.header)
         self.assertIn("TouchPit.FingerOwner() == FingerId", self.car)
         self.assertIn("TouchPit.Move(FingerId, Region,", self.car)
         self.assertIn("TouchPit.Release(FingerId);", self.car)
