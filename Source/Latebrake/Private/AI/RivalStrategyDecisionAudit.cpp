@@ -55,6 +55,8 @@ const char* RivalAuditStageName(RivalAuditStage source) noexcept
     {
     case RivalAuditStage::Route: return "route";
     case RivalAuditStage::RoutePace: return "route-pace";
+    case RivalAuditStage::PassProposal: return "pass-proposal";
+    case RivalAuditStage::PitBerth: return "pit-berth";
     case RivalAuditStage::Pass: return "pass";
     case RivalAuditStage::Headway: return "headway";
     case RivalAuditStage::Pit: return "pit";
@@ -90,6 +92,7 @@ const char* RivalAuditWithheldName(RivalAuditWithheld reason) noexcept
     case RivalAuditWithheld::UpstreamBrake: return "earlier-brake";
     case RivalAuditWithheld::RouteRecoveryPriority: return "route-recovery-priority";
     case RivalAuditWithheld::ProjectedLaneBlocked: return "projected-lane-blocked";
+    case RivalAuditWithheld::PitBerthReserved: return "pit-berth-reserved";
     case RivalAuditWithheld::NoOptionalChange: return "no-extra-command";
     case RivalAuditWithheld::Count: return "none";
     }

@@ -3235,3 +3235,9 @@ add_latebrake_portable_research_test(RivalLeaderBrakeWave)
 target_sources(latebrake_research_RivalLeaderBrakeWave PRIVATE
     ../../Source/Latebrake/Private/AI/RivalLeaderDecelerationEvidence.cpp
     ../../Source/Latebrake/Private/AI/RivalLeaderBrakeWave.cpp)
+
+# Compile measured pit ingress and candidate passing reservation separately from egress.
+add_latebrake_portable_research_test(RivalPitBerthPassReservation)
+target_sources(latebrake_research_RivalPitBerthPassReservation PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalPitBerthEvidence.cpp
+    ../../Source/Latebrake/Private/AI/RivalPitBerthPassReservation.cpp)

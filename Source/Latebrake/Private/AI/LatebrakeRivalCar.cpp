@@ -73,6 +73,7 @@ void ALatebrakeRivalCar::ApplyDriverHandlingTransition(
     OncomingYield.Reset();
     ObservedSectorPace.Reset();
     LeaderBrakeWave.Reset();
+    PitBerthPassReservation.Reset();
 #if !UE_BUILD_SHIPPING
     StrategyDecisionAudit.Reset();
 #endif
@@ -105,6 +106,7 @@ void ALatebrakeRivalCar::ResetPilot()
     OncomingYield.Reset();
     ObservedSectorPace.Reset();
     LeaderBrakeWave.Reset();
+    PitBerthPassReservation.Reset();
 #if !UE_BUILD_SHIPPING
     StrategyDecisionAudit.Reset();
 #endif
@@ -149,6 +151,7 @@ void ALatebrakeRivalCar::ConfigurePilot(int32 CheckpointCount, int32 RequiredLap
     OncomingYield.Reset();
     ObservedSectorPace.Reset();
     LeaderBrakeWave.Reset();
+    PitBerthPassReservation.Reset();
 #if !UE_BUILD_SHIPPING
     StrategyDecisionAudit.Reset();
 #endif
@@ -268,6 +271,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         OncomingYield.Reset();
         ObservedSectorPace.Reset();
         LeaderBrakeWave.Reset();
+        PitBerthPassReservation.Reset();
 #if !UE_BUILD_SHIPPING
         StrategyDecisionAudit.Reset();
 #endif
@@ -313,6 +317,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         OncomingYield.Reset();
         ObservedSectorPace.Reset();
         LeaderBrakeWave.Reset();
+        PitBerthPassReservation.Reset();
 #if !UE_BUILD_SHIPPING
         StrategyDecisionAudit.Reset();
 #endif
@@ -359,6 +364,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         OncomingYield.Reset();
         ObservedSectorPace.Reset();
         LeaderBrakeWave.Reset();
+        PitBerthPassReservation.Reset();
 #if !UE_BUILD_SHIPPING
         StrategyDecisionAudit.Reset();
 #endif
@@ -424,6 +430,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         OncomingYield.Reset();
         ObservedSectorPace.Reset();
         LeaderBrakeWave.Reset();
+        PitBerthPassReservation.Reset();
 #if !UE_BUILD_SHIPPING
         StrategyDecisionAudit.Reset();
 #endif
@@ -587,6 +594,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         OncomingYield.Reset();
         ObservedSectorPace.Reset();
         LeaderBrakeWave.Reset();
+        PitBerthPassReservation.Reset();
 #if !UE_BUILD_SHIPPING
         StrategyDecisionAudit.Reset();
 #endif
@@ -644,6 +652,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         OncomingYield.Reset();
         ObservedSectorPace.Reset();
         LeaderBrakeWave.Reset();
+        PitBerthPassReservation.Reset();
 #if !UE_BUILD_SHIPPING
         StrategyDecisionAudit.Reset();
 #endif
@@ -914,18 +923,41 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
             (bPreviousObstruction || RecoveryCorridorHandoff.OwnsPlacement()))
         ? latebrake::RivalPassOutput{Command, false, 0.0}
         : StraightPassAssist.Apply(Command, PassSample);
+    // Only the measured player entering/occupying the real bay can reserve
+    // it against a passing plan. This does not interpret a pit button, alter
+    // the true service logic or replace its existing egress courtesy.
+    const auto PlayerRoad = bSimulationTraffic && bPlayerReady
+        ? Player->GetGroundContactReadout() : latebrake::ChassisContactReadout{};
+    const bool bBerthPair = bAllowOpponentTactics && bPlayerReady && Player->IsLocallyControlled() &&
+        PlayerRoad.Live && PlayerRoad.QualifiedProbes >= 2 &&
+        Player->GetSurfaceTraction().HasValidSample() &&
+        !Player->GetSurfaceTraction().IsOffPavement() &&
+        TurnContact.Live && TurnContact.QualifiedProbes >= 2 && PassSample.Paved;
+    const auto PitBerth = PitBerthPassReservation.Apply(Command, ProposedPass, {
+        LocalTrafficSnapshot, static_cast<uint64>(GFrameCounter), GetTeleportRevision(),
+        ObservedPlayerPlacement, bBerthPair
+    }, bCommittedPass);
+    // The earlier acceleration-aware hazard arbiter still evaluates the
+    // original proposal. Its established abort can require a genuine brake.
     const latebrake::RivalPassIntentDecision Intent =
         !bAllowOpponentTactics
             ? latebrake::RivalPassIntentDecision{ProposedPass}
             : PassIntent.Apply(Command, ProposedPass, LocalTrafficSnapshot, bCommittedPass);
+    const bool bPassHazardOwns = Intent.Disposition == latebrake::PassIntentDisposition::Veto ||
+        Intent.Disposition == latebrake::PassIntentDisposition::Abort ||
+        Intent.Output.Command.Brake || Intent.Output.Command.Arrived;
+    const bool bPitOwnsPass = !bPassHazardOwns &&
+        PitBerth.Directive != latebrake::PitBerthPassDirective::Unmodified;
     if (Intent.Disposition == latebrake::PassIntentDisposition::Veto ||
-        Intent.Disposition == latebrake::PassIntentDisposition::Abort)
+        Intent.Disposition == latebrake::PassIntentDisposition::Abort ||
+        (bPitOwnsPass && (PitBerth.Directive == latebrake::PitBerthPassDirective::DeclineNew ||
+                        PitBerth.Directive == latebrake::PitBerthPassDirective::ReturnToCenter)))
     {
         StraightPassAssist.AbortUntilGateChange();
         PassReturn.Cancel();
     }
-    const latebrake::RivalPassOutput LegacyPassing = Intent.Output;
-    const latebrake::RivalPassOutput Passing = !bAllowOpponentTactics
+    const latebrake::RivalPassOutput LegacyPassing = bPitOwnsPass ? PitBerth.Output : Intent.Output;
+    const latebrake::RivalPassOutput Passing = !bAllowOpponentTactics || bPitOwnsPass
         ? LegacyPassing
         : PassReturn.Apply(Command, LegacyPassing, {PassSample,
             GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired}).Output;
@@ -964,6 +996,11 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
     const latebrake::RivalPassTrafficResolution PassResolution =
         latebrake::ResolveRivalPassTraffic(
             Command, Passing, HeldTrafficCommand);
+    if (bPitOwnsPass && PitBerth.Directive == latebrake::PitBerthPassDirective::HoldCommitted &&
+        !PassResolution.Command.Brake && !PassResolution.Command.Arrived)
+    {
+        ClearAutonomousAxisSmoothing();
+    }
     if (PassResolution.AbortPassing)
     {
         // The original Reset erased the aborted lane's history, allowing
@@ -1016,8 +1053,6 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
     // Before a real gate, these measured cars may approach the authored
     // corner from different road slabs. The optional projection never
     // asks for a brake, new steering, or a checkpoint result.
-    const auto PlayerRoad = bSimulationTraffic && bPlayerReady
-        ? Player->GetGroundContactReadout() : latebrake::ChassisContactReadout{};
     const bool bJunctionPairQualified = bAllowOpponentTactics && bPlayerReady &&
         Player->IsLocallyControlled() &&
         ReentrySupport.Live && ReentrySupport.QualifiedProbes >= 2 &&
@@ -1130,7 +1165,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
     // Distinguish ordinary route braking (part of clean pace) from traffic,
     // relocation and other tactical compromises. Never calibrate against a
     // compromised or counter-steered pass; this clock is read-only.
-    const bool bObservedSectorBusy = !bAllowOpponentTactics || !bPlayerReady ||
+    const bool bObservedSectorBusy = !bAllowOpponentTactics || !bPlayerReady || bPitOwnsPass ||
         FollowingBrakeHold.GetRemainingSeconds() > 0.0 || Passing.Passing ||
         bCommittedPass || Reapproach.Reapproaching || PassResolution.AbortPassing ||
         RearCourtesy.OwnsLane() || RecoveryCorridorHandoff.OwnsPlacement() ||
@@ -1179,6 +1214,8 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         Withheld |= latebrake::RivalAuditBit(WithheldReason::SurfaceUnqualified);
     if (HeldTrafficCommand.Brake)
         Withheld |= latebrake::RivalAuditBit(WithheldReason::UpstreamBrake);
+    if (bPitOwnsPass)
+        Withheld |= latebrake::RivalAuditBit(WithheldReason::PitBerthReserved);
     if (Reapproach.Reapproaching || TurnHandoff.OwnsTransition() ||
         RecoveryCorridorHandoff.OwnsPlacement())
         Withheld |= latebrake::RivalAuditBit(WithheldReason::RouteRecoveryPriority);
@@ -1192,7 +1229,8 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         Withheld |= latebrake::RivalAuditBit(WithheldReason::NoOptionalChange);
     StrategyDecisionAudit.RecordRequest({
         StrategyAuditKey, static_cast<uint64>(GFrameCounter), Route.GetNextWaypoint(),
-        {RouteCommand, Command, SafePassCommand, FollowingPacedCommand, HeadwayCommand,
+        {RouteCommand, Command, ProposedPass.Command, PitBerth.Output.Command,
+         SafePassCommand, FollowingPacedCommand, HeadwayCommand,
          TrafficCommand, HeldTrafficCommand, PassResolution.Command, RoadEdge.Command,
          Courtesy.Command, ObstructionPaced, JunctionPaced, RecoveryCorridor.Command,
          Oncoming.Command, BrakingWave.Command, SafeTrafficCommand, SpinLimitedCommand, PostRejoinCommand,

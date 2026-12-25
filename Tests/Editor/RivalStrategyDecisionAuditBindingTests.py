@@ -31,7 +31,8 @@ class RivalStrategyDecisionAuditBindingTests(unittest.TestCase):
 
     def test_debug_requests_bound_to_actual_outputs_not_estimated_forces(self):
         record = self.actor.split("StrategyDecisionAudit.RecordRequest({", 1)[1].split("});", 1)[0]
-        keys = ("RouteCommand", "Command", "SafePassCommand", "FollowingPacedCommand",
+        keys = ("RouteCommand", "Command", "ProposedPass.Command", "PitBerth.Output.Command",
+                "SafePassCommand", "FollowingPacedCommand",
                 "HeadwayCommand", "TrafficCommand", "HeldTrafficCommand", "PassResolution.Command",
                 "RoadEdge.Command", "Courtesy.Command", "ObstructionPaced", "JunctionPaced",
                 "RecoveryCorridor.Command", "Oncoming.Command", "BrakingWave.Command", "SafeTrafficCommand",
