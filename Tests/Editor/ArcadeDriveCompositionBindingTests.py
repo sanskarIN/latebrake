@@ -38,7 +38,7 @@ class ArcadeDriveCompositionBindingTests(unittest.TestCase):
             "SlipstreamBoost.Observe({",
             "AllocateArcadeBoost(",
             "CollisionDamage.MotorMultiplier()",
-            "Chassis->AddForce(Forward * DriveForce * EffectiveThrottle *",
+            "Chassis->AddForce(BaseMotorForce);",
         )
         self.assertTrue(all(m in tick for m in markers))
         self.assertEqual([tick.index(m) for m in markers],
@@ -48,7 +48,14 @@ class ArcadeDriveCompositionBindingTests(unittest.TestCase):
         tick = self.car.split("void ALatebrakeCarPawn::Tick(", 1)[1].split(
             "void ALatebrakeCarPawn::ApplySignalLights(", 1)[0]
         self.assertEqual(tick.count(
-            "Chassis->AddForce(Forward * DriveForce * EffectiveThrottle *"), 3)
+            "Chassis->AddForce(Forward * DriveForce * EffectiveThrottle *"), 2)
+        self.assertEqual(tick.count("Chassis->AddForce(BaseMotorForce);"), 1)
+        assignment = tick.index("const FVector BaseMotorForce = Forward * DriveForce * EffectiveThrottle *")
+        dispatch = tick.index("Chassis->AddForce(BaseMotorForce);", assignment)
+        self.assertIn("static_cast<float>(Surface.MotorMultiplier) * ImpactMotorScale * EngineMotorScale * GearPowerFactor",
+                      tick[assignment:dispatch])
+        projection = tick.index("FVector::DotProduct(BaseMotorForce, Forward)", dispatch)
+        self.assertLess(projection, tick.index("LaunchAdmission.RecordMotorSubmission(", projection))
         self.assertEqual(tick.count(
             "static_cast<float>(Surface.MotorMultiplier)"), 3)
         self.assertEqual(tick.count("* ImpactMotorScale"), 3)

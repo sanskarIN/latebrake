@@ -16,20 +16,29 @@ class LongitudinalLoadTransferBindingTests(unittest.TestCase):
 
     def test_live_measured_velocity_feeds_estimator_and_rival_is_not_its_authority(self):
         self.assertIn("latebrake::LongitudinalLoadTransfer LongitudinalTransfer;", self.header)
-        start = self.tick.index("const auto Transfer = !bArcade")
-        end = self.tick.index(";", start) + 1
+        start = self.tick.index("latebrake::LongitudinalTransferOutput Transfer{};")
+        end = self.tick.index("const bool bUseSimulationAxleBrakes", start)
         section = self.tick[start:end]
-        after_observation = self.tick[end:self.tick.index("const bool bUseSimulationAxleBrakes", end)]
-        self.assertIn("static_cast<double>(DeltaSeconds), Velocity.X, Velocity.Y,", section)
-        self.assertIn("Forward.X, Forward.Y, GroundContact", section)
-        self.assertIn("if (bArcade)", after_observation)
-        self.assertIn("LongitudinalTransfer.Suspend();", after_observation)
+        local, legacy = section.split("\n    else\n", 1)
+        self.assertIn("if (bUseSimulationSurface)", local)
+        self.assertIn("SimulationAxleLoad.Advance({\n"
+                      "            GroundSample, GetTeleportRevision(), Velocity.X, Velocity.Y,\n"
+                      "            Forward.X, Forward.Y}).Transfer;", local)
+        self.assertIn("LongitudinalTransfer.Suspend();", local)
+        self.assertNotIn("LongitudinalTransfer.Observe", local)
+        self.assertIn("SimulationAxleLoad.Suspend();", legacy)
+        self.assertIn("if (!bArcade)", legacy)
+        self.assertIn("LongitudinalTransfer.Observe({\n"
+                      "                static_cast<double>(DeltaSeconds), Velocity.X, Velocity.Y,\n"
+                      "                Forward.X, Forward.Y, GroundContact})", legacy)
+        self.assertIn("LongitudinalTransfer.Suspend();", legacy)
+        self.assertNotIn("SimulationAxleLoad.Advance", legacy)
         self.assertNotIn("EffectiveThrottle", section)
         self.assertIn("HandlingMode = ELatebrakeHandlingMode::Arcade;", self.header)
 
     def test_existing_longitudinal_force_paths_use_one_budget_only_in_simulation(self):
-        body = self.tick.split("const auto Transfer = !bArcade", 1)[1]
-        start = body.index("if (!bArcade)")
+        body = self.tick.split("latebrake::LongitudinalTransferOutput Transfer{};", 1)[1]
+        start = body.index("if (!bArcade)\n        {\n            double motor")
         self.assertLess(start, body.index("const double totalRequest = motor"))
         start = self.tick.index("const double totalRequest = motor")
         end = self.tick.index("// Real planar resistance", start)
@@ -40,8 +49,11 @@ class LongitudinalLoadTransferBindingTests(unittest.TestCase):
         self.assertIn("GroundContact.ContactTractionScale, RearTractionCeiling, false", packed)
         self.assertIn("FMath::Min(Transfer.RearDriveScale, DriveDelivery.RearTractionLimit)", body)
         self.assertEqual(packed.count("GearPowerFactor *= static_cast<float>(Cap.ForceScale)"), 1)
-        self.assertEqual(packed.count("ImpactMotorScale * EngineMotorScale * GearPowerFactor);"), 3)
-        self.assertLess(packed.index("if (!Cap.Valid)"), packed.index("Chassis->AddForce(Forward"))
+        self.assertEqual(packed.count("ImpactMotorScale * EngineMotorScale * GearPowerFactor);"), 2)
+        base = packed.index("const FVector BaseMotorForce = Forward * DriveForce * EffectiveThrottle *")
+        sent = packed.index("Chassis->AddForce(BaseMotorForce);", base)
+        self.assertIn("ImpactMotorScale * EngineMotorScale * GearPowerFactor;", packed[base:sent])
+        self.assertLess(packed.index("if (!Cap.Valid)"), packed.index("Chassis->AddForce(BaseMotorForce);"))
         self.assertIn("FrameStableDampingRate(3.0, DeltaSeconds)", packed)
 
     def test_interruptions_clear_estimate(self):

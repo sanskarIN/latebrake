@@ -13,6 +13,7 @@
 #include "AI/SingleRivalRecoverySelection.h"
 #include "Track/CircuitLayout.h"
 #include "Components/StaticMeshComponent.h"
+#include "CoreGlobals.h"
 #include "Engine/World.h"
 #include "Game/LatebrakeRaceGameMode.h"
 #include "Kismet/GameplayStatics.h"
@@ -62,6 +63,9 @@ void ALatebrakeRivalCar::ApplyDriverHandlingTransition(
     RearCourtesy.Reset();
     ObstructionHistory.Reset();
     JunctionConflictPace.Reset();
+    LandingHandback.Reset();
+    GridLaunchExposure.Reset();
+    RecoveryCorridorHandoff.Reset();
     VerifiedTurnHandoff.Reset();
     GateReapproach.Reset();
     RoutePacePreview.Reset();
@@ -85,6 +89,9 @@ void ALatebrakeRivalCar::ResetPilot()
     RearCourtesy.Reset();
     ObstructionHistory.Reset();
     JunctionConflictPace.Reset();
+    LandingHandback.Reset();
+    GridLaunchExposure.Reset();
+    RecoveryCorridorHandoff.Reset();
     RejoinPace.Reset();
     RivalGateTrace.Reset();
     GateReapproach.Reset();
@@ -120,6 +127,9 @@ void ALatebrakeRivalCar::ConfigurePilot(int32 CheckpointCount, int32 RequiredLap
     RearCourtesy.Reset();
     ObstructionHistory.Reset();
     JunctionConflictPace.Reset();
+    LandingHandback.Reset();
+    GridLaunchExposure.Reset();
+    RecoveryCorridorHandoff.Reset();
     RejoinPace.Reset();
     RivalGateTrace.Reset();
     GateReapproach.Reset();
@@ -150,6 +160,18 @@ void ALatebrakeRivalCar::ApplyFinishClearance(float DeltaSeconds, bool bRaceStil
     }
     const auto* Player = Cast<ALatebrakeCarPawn>(UGameplayStatics::GetPlayerPawn(this, 0));
     const bool bMeasuredPlayer = IsValid(Player) && Player->IsRacePhysicsReady();
+    // The finished-route tick never reaches the normal handling bridge.
+    // Honor an explicit choice from the same qualified local driver here
+    // too: a completed route may brake, but cannot start a new rollout.
+    if (bMeasuredPlayer && Player != this && Player->IsLocallyControlled() &&
+        Player->GetHandlingMode() == ELatebrakeHandlingMode::Arcade &&
+        GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired)
+    {
+        ApplyDriverHandlingTransition(latebrake::RivalHandlingTransition::ReturnToArcade);
+        FinishClearance.Reset();
+        SetAutonomousControls(0.f, 0.f, true);
+        return;
+    }
     const FVector Position = GetActorLocation();
     const FVector Velocity = GetVelocity();
     const FVector OtherPosition = bMeasuredPlayer
@@ -218,6 +240,9 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         RearCourtesy.Reset();
         ObstructionHistory.Reset();
         JunctionConflictPace.Reset();
+        LandingHandback.Reset();
+        GridLaunchExposure.Reset();
+        RecoveryCorridorHandoff.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -254,6 +279,9 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         RearCourtesy.Reset();
         ObstructionHistory.Reset();
         JunctionConflictPace.Reset();
+        LandingHandback.Reset();
+        GridLaunchExposure.Reset();
+        RecoveryCorridorHandoff.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -291,6 +319,9 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         RearCourtesy.Reset();
         ObstructionHistory.Reset();
         JunctionConflictPace.Reset();
+        LandingHandback.Reset();
+        GridLaunchExposure.Reset();
+        RecoveryCorridorHandoff.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -336,6 +367,9 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         RearCourtesy.Reset();
         ObstructionHistory.Reset();
         JunctionConflictPace.Reset();
+        LandingHandback.Reset();
+        GridLaunchExposure.Reset();
+        RecoveryCorridorHandoff.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -465,6 +499,9 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         RearCourtesy.Reset();
         ObstructionHistory.Reset();
         JunctionConflictPace.Reset();
+        LandingHandback.Reset();
+        GridLaunchExposure.Reset();
+        RecoveryCorridorHandoff.Reset();
         RivalGateTrace.Reset();
         GateReapproach.Reset();
         BendLineStrategy.Reset();
@@ -491,6 +528,9 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         const bool bReported = Route.ReportRecoveryResult(bRecovered);
         RejoinPace.OnRecoveryResult(bReported && bRecovered &&
             GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired);
+        RecoveryCorridorHandoff.OnVerifiedLateralPlacement(RecoveryIndex, RecoveryLanding,
+            bSimulationRecovery && bReported && bRecovered, static_cast<uint64>(GFrameCounter),
+            GetTeleportRevision(), ObservedPlayerActor, ObservedPlayerPlacement);
         if (!bReported || !bRecovered)
         {
             UE_LOG(LogTemp, Warning,
@@ -510,6 +550,9 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         RearCourtesy.Reset();
         ObstructionHistory.Reset();
         JunctionConflictPace.Reset();
+        LandingHandback.Reset();
+        GridLaunchExposure.Reset();
+        RecoveryCorridorHandoff.Reset();
         RejoinPace.Reset();
         RivalGateTrace.Reset();
         GateReapproach.Reset();
@@ -772,7 +815,8 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
     };
     const bool bCommittedPass = StraightPassAssist.IsActive();
     const latebrake::RivalPassOutput ProposedPass = !bAllowOpponentTactics || RearCourtesy.OwnsLane()
-        || (!bCommittedPass && !Observation.Advanced && bPreviousObstruction)
+        || (!bCommittedPass && !Observation.Advanced &&
+            (bPreviousObstruction || RecoveryCorridorHandoff.OwnsPlacement()))
         ? latebrake::RivalPassOutput{Command, false, 0.0}
         : StraightPassAssist.Apply(Command, PassSample);
     const latebrake::RivalPassIntentDecision Intent =
@@ -885,12 +929,29 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         PlayerRoad.Live && PlayerRoad.QualifiedProbes >= 2 &&
         PassSample.Paved && Player->GetSurfaceTraction().HasValidSample() &&
         !Player->GetSurfaceTraction().IsOffPavement();
-    const latebrake::PilotCommand FollowingCommand =
+    const latebrake::PilotCommand JunctionPaced =
         JunctionConflictPace.Apply(ObstructionPaced, {
             LocalTrafficSnapshot, ObservedPlayerPlacement, bJunctionPairQualified,
             bCourtesyPriorityBlocked || RearCourtesy.OwnsLane() ||
                 Observation.Advanced
         }).Command;
+    // The successful recovery proof above may have required an avoidance
+    // offset. Don't steer immediately into the player that forced that
+    // offset. The current supported slab and both live motion samples
+    // independently qualify any bounded steer before final yaw safeguards.
+    const auto RecoveryCorridor = RecoveryCorridorHandoff.Apply(JunctionPaced, {
+        LocalTrafficSnapshot, static_cast<uint64>(GFrameCounter), GetTeleportRevision(),
+        ObservedPlayerPlacement, ReentrySupport.Live && ReentrySupport.QualifiedProbes >= 2 &&
+            PassSample.Paved,
+        bAllowOpponentTactics && bPlayerReady && Player->IsLocallyControlled(),
+        bCourtesyPriorityBlocked || RearCourtesy.OwnsLane() || Observation.Advanced
+    });
+    const auto FollowingCommand = RecoveryCorridor.Command;
+    if (RecoveryCorridor.Phase == latebrake::RecoveryCorridorPhase::WaitingForClearance ||
+        RecoveryCorridor.Phase == latebrake::RecoveryCorridorPhase::Reacquiring)
+    {
+        ClearAutonomousAxisSmoothing();
+    }
     if (Courtesy.Phase == latebrake::RivalRearCourtesyPhase::WaitingForClearance &&
         FollowingCommand.Brake && !RoadEdge.Command.Brake && !bCourtesyPriorityBlocked)
     {
@@ -922,9 +983,37 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
                 Velocity, GetActorRightVector())),
             static_cast<double>(ActualAngularVelocity.Z), true
         });
-    const latebrake::PilotCommand SafeSpinCommand = RejoinPace.Apply(
+    const latebrake::PilotCommand PostRejoinCommand = RejoinPace.Apply(
         SpinLimitedCommand, static_cast<double>(DeltaSeconds),
         GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired);
+    // ReentrySupport is the prior accepted base physics frame's contact.
+    // Position/Velocity are current Chaos observations. Constrain both
+    // command and positive smoothing before base Tick refreshes the probes,
+    // including the tick where the tires first physically regain contact.
+    const auto Landing = LandingHandback.Apply(PostRejoinCommand, {
+        static_cast<uint64>(GFrameCounter), GetTeleportRevision(),
+        static_cast<double>(DeltaSeconds), Position.Z, Velocity.Z,
+        ReentrySupport.QualifiedProbes, ReentrySupport.DriveTractionPercent,
+        bSimulationTraffic, IsRacePhysicsReady(), ReentrySupport.Live
+    });
+    // Only the real post-green clock and original two physical grid slots
+    // can authorize a launch advisory. No alternate start timer or car.
+    const auto GridLaunch = GridLaunchExposure.Apply(Landing.Command, {
+        LocalTrafficSnapshot, static_cast<uint64>(GFrameCounter),
+        CurrentSessionRevision, GetTeleportRevision(), ObservedPlayerPlacement,
+        Mode->GetRace().GetElapsedSeconds(), Mode->GetRaceStartPhase(),
+        bJunctionPairQualified,
+        Route.GetNextWaypoint() == 0 && Route.GetCompletedLaps() == 0 && !Observation.Advanced,
+        bCourtesyPriorityBlocked || RearCourtesy.OwnsLane() ||
+            bPreviousObstruction || Landing.PositiveThrottleMemoryCeiling < 1.0
+    });
+    CapAutonomousForwardThrottleHistory(
+        static_cast<float>(RecoveryCorridor.PositiveThrottleCeiling));
+    CapAutonomousForwardThrottleHistory(
+        static_cast<float>(GridLaunch.PositiveThrottleCeiling));
+    CapAutonomousForwardThrottleHistory(
+        static_cast<float>(Landing.PositiveThrottleMemoryCeiling));
+    const auto SafeSpinCommand = GridLaunch.Command;
     SetAutonomousControls(static_cast<float>(SafeSpinCommand.Throttle),
                           static_cast<float>(SafeSpinCommand.Steering),
                           SafeSpinCommand.Brake);

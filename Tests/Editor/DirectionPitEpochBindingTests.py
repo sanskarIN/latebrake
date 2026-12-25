@@ -39,8 +39,8 @@ class DirectionPitEpochBindingTests(unittest.TestCase):
         tokens = (
             "DirectionPlan = DirectionChange.Advance(",
             "DirectionPlan.Brake.WholeBodyBudgetDeceleration",
-            "DirectionPlan.AllowsPropulsion() && ImpactDrive.AllowsPropulsion\n                ? static_cast<double>(EffectiveThrottle) : 0.0",
-            "? DirectionPlan.AllowsPropulsion() && ImpactDrive.AllowsPropulsion &&\n                SpeedLimitPlan.Valid &&",
+            "DirectionPlan.AllowsPropulsion() && ImpactDrive.AllowsPropulsion &&\n                LaunchFrame.AllowsPropulsion ? static_cast<double>(EffectiveThrottle) : 0.0",
+            "? DirectionPlan.AllowsPropulsion() && ImpactDrive.AllowsPropulsion &&\n                LaunchFrame.AllowsPropulsion && SpeedLimitPlan.Valid &&",
             "Chassis->AddForce(Forward * static_cast<float>(DirectionPlan.Brake.ForwardForce));",
         )
         indices = [tick.index(token) for token in tokens]

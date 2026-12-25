@@ -27,7 +27,8 @@ class RivalObstructionHistoryBindingTests(unittest.TestCase):
         indexes = [tick.index(x) for x in checks]
         self.assertEqual(indexes, sorted(indexes))
         self.assertEqual(tick.count("Mode->ObserveRivalVerifiedGate();"), 1)
-        self.assertIn("(!bCommittedPass && !Observation.Advanced && bPreviousObstruction)", tick)
+        self.assertIn("(!bCommittedPass && !Observation.Advanced &&", tick)
+        self.assertIn("(bPreviousObstruction || RecoveryCorridorHandoff.OwnsPlacement())", tick)
 
     def test_real_emergency_and_tactics_outrank_history(self):
         tick = self.actor.split("void ALatebrakeRivalCar::Tick(", 1)[1]
