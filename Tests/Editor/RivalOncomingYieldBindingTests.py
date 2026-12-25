@@ -23,7 +23,7 @@ class RivalOncomingYieldBindingTests(unittest.TestCase):
                  "ResolveRivalPassTraffic(", "ObstructionHistory.Observe(",
                  "RearCourtesy.Apply(", "JunctionConflictPace.Apply(",
                  "RecoveryCorridorHandoff.Apply(", "OncomingYield.Apply(RecoveryCorridor.Command",
-                 "FollowingCommand = Oncoming.Command", "ModerateRivalYawRate(",
+                 "LeaderBrakeWave.Apply(Oncoming.Command", "ModerateRivalYawRate(",
                  "SpinThrottleGuard.Apply(", "Oncoming.PositiveThrottleCeiling",
                  "SetAutonomousControls(static_cast<float>(SafeSpinCommand.Throttle)")
         indexes = [actor.index(x) for x in order]

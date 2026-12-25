@@ -3224,3 +3224,14 @@ add_latebrake_portable_research_test(RivalObservedSectorPace)
 target_sources(latebrake_research_RivalObservedSectorPace PRIVATE
     ../../Source/Latebrake/Private/AI/RivalSectorPaceHistory.cpp
     ../../Source/Latebrake/Private/AI/RivalObservedSectorPace.cpp)
+
+# Compile developer strategy receipts without the Unreal logger or game clock.
+add_latebrake_portable_research_test(RivalStrategyDecisionAudit)
+target_sources(latebrake_research_RivalStrategyDecisionAudit PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalStrategyDecisionAudit.cpp)
+
+# Compile the live leader observation and supplemental closing-gap governor.
+add_latebrake_portable_research_test(RivalLeaderBrakeWave)
+target_sources(latebrake_research_RivalLeaderBrakeWave PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalLeaderDecelerationEvidence.cpp
+    ../../Source/Latebrake/Private/AI/RivalLeaderBrakeWave.cpp)

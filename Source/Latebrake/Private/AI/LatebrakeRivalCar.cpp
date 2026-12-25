@@ -20,6 +20,10 @@
 
 #include <algorithm>
 
+#if !UE_BUILD_SHIPPING
+DEFINE_LOG_CATEGORY_STATIC(LogLatebrakeRivalStrategy, Log, All);
+#endif
+
 ALatebrakeRivalCar::ALatebrakeRivalCar()
 {
     PrimaryActorTick.bCanEverTick = true;
@@ -68,6 +72,10 @@ void ALatebrakeRivalCar::ApplyDriverHandlingTransition(
     RecoveryCorridorHandoff.Reset();
     OncomingYield.Reset();
     ObservedSectorPace.Reset();
+    LeaderBrakeWave.Reset();
+#if !UE_BUILD_SHIPPING
+    StrategyDecisionAudit.Reset();
+#endif
     VerifiedTurnHandoff.Reset();
     GateReapproach.Reset();
     RoutePacePreview.Reset();
@@ -96,6 +104,10 @@ void ALatebrakeRivalCar::ResetPilot()
     RecoveryCorridorHandoff.Reset();
     OncomingYield.Reset();
     ObservedSectorPace.Reset();
+    LeaderBrakeWave.Reset();
+#if !UE_BUILD_SHIPPING
+    StrategyDecisionAudit.Reset();
+#endif
     RejoinPace.Reset();
     RivalGateTrace.Reset();
     GateReapproach.Reset();
@@ -136,6 +148,10 @@ void ALatebrakeRivalCar::ConfigurePilot(int32 CheckpointCount, int32 RequiredLap
     RecoveryCorridorHandoff.Reset();
     OncomingYield.Reset();
     ObservedSectorPace.Reset();
+    LeaderBrakeWave.Reset();
+#if !UE_BUILD_SHIPPING
+    StrategyDecisionAudit.Reset();
+#endif
     RejoinPace.Reset();
     RivalGateTrace.Reset();
     GateReapproach.Reset();
@@ -251,6 +267,10 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         RecoveryCorridorHandoff.Reset();
         OncomingYield.Reset();
         ObservedSectorPace.Reset();
+        LeaderBrakeWave.Reset();
+#if !UE_BUILD_SHIPPING
+        StrategyDecisionAudit.Reset();
+#endif
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -292,6 +312,10 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         RecoveryCorridorHandoff.Reset();
         OncomingYield.Reset();
         ObservedSectorPace.Reset();
+        LeaderBrakeWave.Reset();
+#if !UE_BUILD_SHIPPING
+        StrategyDecisionAudit.Reset();
+#endif
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -334,6 +358,10 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         RecoveryCorridorHandoff.Reset();
         OncomingYield.Reset();
         ObservedSectorPace.Reset();
+        LeaderBrakeWave.Reset();
+#if !UE_BUILD_SHIPPING
+        StrategyDecisionAudit.Reset();
+#endif
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -367,6 +395,17 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
     const double FlatSpeed = FVector(Velocity.X, Velocity.Y, 0.f).Size();
     const double Heading = FMath::DegreesToRadians(static_cast<double>(GetActorRotation().Yaw));
     const int32 Next = Route.GetNextWaypoint();
+#if !UE_BUILD_SHIPPING
+    // The independent response is observed later, using this actual body
+    // and the prior completed pawn physics contact. No force is inferred.
+    const latebrake::RivalAuditKey StrategyAuditKey{
+        CurrentSessionRevision, GetTeleportRevision()};
+    const auto StrategyGround = GetGroundContactReadout();
+    StrategyDecisionAudit.ObserveLaterMotion({
+        StrategyAuditKey, static_cast<uint64>(GFrameCounter), FlatSpeed,
+        StrategyGround.QualifiedProbes, StrategyGround.Live && IsRacePhysicsReady()
+    });
+#endif
     if (!latebrake::IsCircuitGate(Next))
     {
         // An event configured with more gates than the original four-point
@@ -384,6 +423,10 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         RecoveryCorridorHandoff.Reset();
         OncomingYield.Reset();
         ObservedSectorPace.Reset();
+        LeaderBrakeWave.Reset();
+#if !UE_BUILD_SHIPPING
+        StrategyDecisionAudit.Reset();
+#endif
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -503,6 +546,26 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         PitMergeCourtesy.Reset();
         // Only the physical directional gate trace can trigger this call.
         Mode->ObserveRivalVerifiedGate();
+#if !UE_BUILD_SHIPPING
+        const auto Receipt = StrategyDecisionAudit.CloseVerifiedGate(
+            Next, Route.GetNextWaypoint(), static_cast<uint64>(GFrameCounter), StrategyAuditKey);
+        if (Receipt.Valid)
+        {
+            UE_LOG(LogLatebrakeRivalStrategy, Display,
+                TEXT("LATEBRAKE_RIVAL_STRATEGY v=1 gate=%d from_verified=%d commands=%u invalid=%u ")
+                TEXT("throttle_request_owner=%s brake_request_owner=%s steer_request_owner=%s ")
+                TEXT("withheld=%s requested_filter_cap_frames=%u later_motion=%u later_grounded=%u ")
+                TEXT("unavailable_motion=%u mean_observed_speed_cm_s=%u"),
+                Receipt.DestinationGate, Receipt.StartsAtVerifiedGate ? 1 : 0,
+                Receipt.AcceptedCommands, Receipt.InvalidCommands,
+                UTF8_TO_TCHAR(latebrake::RivalAuditStageName(Receipt.ThrottleSource)),
+                UTF8_TO_TCHAR(latebrake::RivalAuditStageName(Receipt.BrakeSource)),
+                UTF8_TO_TCHAR(latebrake::RivalAuditStageName(Receipt.SteerSource)),
+                UTF8_TO_TCHAR(latebrake::RivalAuditWithheldName(Receipt.LeadingWithheld)),
+                Receipt.FilterCapFrames, Receipt.MatchedResponses, Receipt.GroundedResponses,
+                Receipt.UnavailableResponses, Receipt.MeanObservedSpeedCmS);
+        }
+#endif
         ObservedSectorPace.OnVerifiedBoundary({
             Next, Route.GetNextWaypoint(), static_cast<uint64>(GFrameCounter),
             Mode->GetRace().GetElapsedSeconds(), {CurrentSessionRevision, GetTeleportRevision()},
@@ -523,6 +586,10 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         RecoveryCorridorHandoff.Reset();
         OncomingYield.Reset();
         ObservedSectorPace.Reset();
+        LeaderBrakeWave.Reset();
+#if !UE_BUILD_SHIPPING
+        StrategyDecisionAudit.Reset();
+#endif
         RivalGateTrace.Reset();
         GateReapproach.Reset();
         BendLineStrategy.Reset();
@@ -576,6 +643,10 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         RecoveryCorridorHandoff.Reset();
         OncomingYield.Reset();
         ObservedSectorPace.Reset();
+        LeaderBrakeWave.Reset();
+#if !UE_BUILD_SHIPPING
+        StrategyDecisionAudit.Reset();
+#endif
         RejoinPace.Reset();
         RivalGateTrace.Reset();
         GateReapproach.Reset();
@@ -981,7 +1052,17 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
             RecoveryCorridorHandoff.OwnsPlacement() || Observation.Advanced ||
             Mode->GetRace().GetElapsedSeconds() <= latebrake::RivalGridLaunchExposure::LaunchWindowSeconds
     });
-    const auto FollowingCommand = Oncoming.Command;
+    // Ordinary following's time-to-contact assumes constant velocity.
+    // Only real repeated deceleration of the same observed leader can add
+    // a soft lift here; the existing emergency and all lateral owners win.
+    const auto BrakingWave = LeaderBrakeWave.Apply(Oncoming.Command, {
+        LocalTrafficSnapshot, static_cast<uint64>(GFrameCounter), GetTeleportRevision(),
+        ObservedPlayerPlacement, bJunctionPairQualified,
+        bCourtesyPriorityBlocked || RearCourtesy.OwnsLane() ||
+            RecoveryCorridorHandoff.OwnsPlacement() || OncomingYield.OwnsLane() ||
+            Observation.Advanced
+    });
+    const auto FollowingCommand = BrakingWave.Command;
     if (Oncoming.Phase == latebrake::OncomingYieldPhase::Waiting)
     {
         ClearAutonomousAxisSmoothing();
@@ -1062,7 +1143,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         (TrafficCommand.Brake && !HeadwayCommand.Brake) ||
         JunctionPaced.Throttle + 1.0e-6 < ObstructionPaced.Throttle ||
         Landing.PositiveThrottleMemoryCeiling < 1.0 ||
-        GridLaunch.PositiveThrottleCeiling < 1.0;
+        GridLaunch.PositiveThrottleCeiling < 1.0 || BrakingWave.PositiveThrottleCeiling < 1.0;
     const auto SectorPace = ObservedSectorPace.Apply(GridLaunch.Command, {
         Route.GetNextWaypoint(), static_cast<uint64>(GFrameCounter),
         {CurrentSessionRevision, GetTeleportRevision()}, Mode->GetRace().GetElapsedSeconds(),
@@ -1072,6 +1153,8 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         ReentrySupport.Live && ReentrySupport.QualifiedProbes >= 2 && PassSample.Paved &&
             bCornerPhysicsQualified, bObservedSectorBusy
     });
+    CapAutonomousForwardThrottleHistory(
+        static_cast<float>(BrakingWave.PositiveThrottleCeiling));
     CapAutonomousForwardThrottleHistory(
         static_cast<float>(SectorPace.PositiveThrottleCeiling));
     CapAutonomousForwardThrottleHistory(
@@ -1083,6 +1166,43 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
     CapAutonomousForwardThrottleHistory(
         static_cast<float>(Landing.PositiveThrottleMemoryCeiling));
     const auto SafeSpinCommand = SectorPace.Command;
+#if !UE_BUILD_SHIPPING
+    // Provenance of requests only: all entries are the actual outputs of
+    // the ordered cascade above. The receipt never feeds back into them.
+    uint32 Withheld = 0;
+    using WithheldReason = latebrake::RivalAuditWithheld;
+    if (!bSimulationTraffic) Withheld |= latebrake::RivalAuditBit(WithheldReason::Legacy);
+    if (!bPlayerReady) Withheld |= latebrake::RivalAuditBit(WithheldReason::PlayerMissing);
+    if (!TrafficEpoch.AllowOptionalTraffic)
+        Withheld |= latebrake::RivalAuditBit(WithheldReason::PlayerEpochUnavailable);
+    if (!ReentrySupport.Live || ReentrySupport.QualifiedProbes < 2 || !PassSample.Paved)
+        Withheld |= latebrake::RivalAuditBit(WithheldReason::SurfaceUnqualified);
+    if (HeldTrafficCommand.Brake)
+        Withheld |= latebrake::RivalAuditBit(WithheldReason::UpstreamBrake);
+    if (Reapproach.Reapproaching || TurnHandoff.OwnsTransition() ||
+        RecoveryCorridorHandoff.OwnsPlacement())
+        Withheld |= latebrake::RivalAuditBit(WithheldReason::RouteRecoveryPriority);
+    if (TurnHandoff.Status == latebrake::TurnHandoffStatus::TrafficBlocked ||
+        RearCourtesy.Phase == latebrake::RivalRearCourtesyPhase::WaitingForClearance ||
+        RecoveryCorridor.Phase == latebrake::RecoveryCorridorPhase::WaitingForClearance ||
+        Oncoming.Phase == latebrake::OncomingYieldPhase::Waiting)
+        Withheld |= latebrake::RivalAuditBit(WithheldReason::ProjectedLaneBlocked);
+    if (Command.Throttle == SafeSpinCommand.Throttle && Command.Steering == SafeSpinCommand.Steering &&
+        Command.Brake == SafeSpinCommand.Brake)
+        Withheld |= latebrake::RivalAuditBit(WithheldReason::NoOptionalChange);
+    StrategyDecisionAudit.RecordRequest({
+        StrategyAuditKey, static_cast<uint64>(GFrameCounter), Route.GetNextWaypoint(),
+        {RouteCommand, Command, SafePassCommand, FollowingPacedCommand, HeadwayCommand,
+         TrafficCommand, HeldTrafficCommand, PassResolution.Command, RoadEdge.Command,
+         Courtesy.Command, ObstructionPaced, JunctionPaced, RecoveryCorridor.Command,
+         Oncoming.Command, BrakingWave.Command, SafeTrafficCommand, SpinLimitedCommand, PostRejoinCommand,
+         Landing.Command, GridLaunch.Command, SectorPace.Command},
+        Withheld, std::min({BrakingWave.PositiveThrottleCeiling, SectorPace.PositiveThrottleCeiling,
+                          Oncoming.PositiveThrottleCeiling,
+                          RecoveryCorridor.PositiveThrottleCeiling, GridLaunch.PositiveThrottleCeiling,
+                          Landing.PositiveThrottleMemoryCeiling})
+    });
+#endif
     SetAutonomousControls(static_cast<float>(SafeSpinCommand.Throttle),
                           static_cast<float>(SafeSpinCommand.Steering),
                           SafeSpinCommand.Brake);
