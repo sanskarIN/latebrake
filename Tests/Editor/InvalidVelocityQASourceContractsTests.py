@@ -24,11 +24,15 @@ class InvalidVelocityQASourceContractsTests(unittest.TestCase):
         self.assertIn("if (DiagnosticLevel == 2)", self.actor)
 
     def test_actor_emits_new_label_with_matching_actual_counter(self):
-        self.assertIn('"invalid-velocity=%u"', self.actor)
-        self.assertIn("CircuitGateDecision::InvalidVelocity));", self.actor)
-        label = self.actor.index('"invalid-velocity=%u"')
-        value = self.actor.index("CircuitGateDecision::InvalidVelocity));")
-        self.assertLess(label, value)
+        aggregate = self.actor.split("if (DiagnosticLevel == 2)", 1)[1]
+        log = aggregate.split("UE_LOG(LogTemp, Display,", 1)[1].split(";", 1)[0]
+        self.assertRegex(
+            log,
+            r'"invalid-velocity=%u invalid-frame-time=%u"\)[\s\S]*'
+            r'CountGateRejection\(\s*latebrake::CircuitGateDecision::InvalidVelocity\),\s*'
+            r'DiagnosticWindow.Counts\(\).CountTrace\(\s*'
+            r'latebrake::CheckpointTraceDecision::InvalidFrameTime\)\)',
+        )
 
     def test_parser_accepts_old_without_mislabeling_missing_counter(self):
         self.assertIn('("invalid_velocity", "invalid-velocity")', self.parser)

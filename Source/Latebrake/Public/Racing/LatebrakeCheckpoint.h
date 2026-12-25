@@ -52,4 +52,6 @@ private:
         latebrake::CircuitGateDecision::NoForwardPlaneCrossing;
     bool bHadLoggedDecision = false;
     latebrake::GateDiagnosticWindow DiagnosticWindow;
+    uint64 LastDiagnosticSessionRevision = 0;
+    bool bHasDiagnosticSession = false;
 };

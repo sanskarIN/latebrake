@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Racing/CircuitGateCrossing.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -27,7 +29,7 @@ public:
     static constexpr double NoApproachRecoverSeconds = 8.0;
     static constexpr double MeaningfulApproachCm = 260.0;
     static constexpr double NoApproachMinSpeedCmPerSecond = 450.0;
-    static constexpr double NoApproachMaxFrameSeconds = 0.10;
+    static constexpr double NoApproachMaxFrameSeconds = GateMaxObservationSeconds;
     static constexpr double MaxQualifiedWaypointDistanceCm = 50000.0;
 
     // Shared by the production actor BEFORE sampling its directional
@@ -36,8 +38,7 @@ public:
     // contiguous physics observation. No engine or heap dependencies.
     static bool HasQualifiedFrameTime(double deltaSeconds) noexcept
     {
-        return std::isfinite(deltaSeconds) && deltaSeconds > 0.0 &&
-            deltaSeconds <= NoApproachMaxFrameSeconds;
+        return HasQualifiedGateFrameTime(deltaSeconds);
     }
 
     explicit RivalRouteProgress(int waypointCount = 4, int requiredLaps = 3) noexcept
