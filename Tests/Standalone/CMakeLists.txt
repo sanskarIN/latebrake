@@ -3171,3 +3171,8 @@ target_sources(latebrake_research_RivalHandlingBridge PRIVATE
 add_latebrake_portable_research_test(RivalRearCourtesy)
 target_sources(latebrake_research_RivalRearCourtesy PRIVATE
     ../../Source/Latebrake/Private/AI/RivalRearCourtesy.cpp)
+
+# Compile measured obstruction history against the same authored slab geometry.
+add_latebrake_portable_research_test(RivalObstructionHistory)
+target_sources(latebrake_research_RivalObstructionHistory PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalObstructionHistory.cpp)

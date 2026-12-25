@@ -16,6 +16,7 @@
 #include "AI/RivalFinishClearance.h"
 #include "AI/RivalRoadEdgeReentry.h"
 #include "AI/RivalRearCourtesy.h"
+#include "AI/RivalObstructionHistory.h"
 #include "Racing/CheckpointMotionTrace.h"
 #include "AI/RivalFollowingBrakeHold.h"
 #include "AI/RivalGripPace.h"
@@ -77,6 +78,7 @@ private:
     latebrake::RivalFinishClearance FinishClearance;
     latebrake::RivalRoadEdgeReentry RoadEdgeReentry;
     latebrake::RivalRearCourtesy RearCourtesy;
+    latebrake::RivalObstructionHistory ObstructionHistory;
     uint64 OpponentEpochSequence = 0;
     uint64 HeadwayObservationSequence = 0;
     latebrake::CheckpointMotionTrace RivalGateTrace;
