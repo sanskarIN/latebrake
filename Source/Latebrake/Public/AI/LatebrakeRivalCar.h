@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "AI/RivalRouteProgress.h"
+#include "AI/RivalHandlingBridge.h"
 #include "AI/RivalRejoinPace.h"
 #include "AI/RivalGateReapproach.h"
 #include "AI/RivalBendLineStrategy.h"
@@ -53,12 +54,15 @@ public:
 
 private:
     void ResetOpponentTrafficMemory();
+    void ApplyDriverHandlingTransition(latebrake::RivalHandlingTransition Transition);
     void ApplyFinishClearance(float DeltaSeconds, bool bRaceStillOpen);
     // Read the GameMode's authoritative pause/menu/restart epoch even
     // when paused Unreal actor ticks never executed the not-ready guard.
     uint64 LastQualifiedSessionRevision = 0;
     bool bHasQualifiedSessionRevision = false;
     latebrake::RivalRouteProgress Route{4, 3};
+    latebrake::RivalHandlingBridge HandlingBridge;
+    uint64 HandlingObservationSequence = 0;
     latebrake::RivalRejoinPace RejoinPace;
     latebrake::RivalGateReapproach GateReapproach;
     latebrake::RivalBendLineStrategy BendLineStrategy;

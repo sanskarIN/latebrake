@@ -3133,12 +3133,36 @@ add_latebrake_portable_research_test(RivalRoadEdgeReentry)
 target_sources(latebrake_research_RivalRoadEdgeReentry PRIVATE
     ../../Source/Latebrake/Private/AI/RivalRoadEdgeReentry.cpp)
 
+# Check exact integrated speed authority and real opposite-pedal priority.
+add_latebrake_portable_research_test(SimulationSpeedAuthority)
+target_sources(latebrake_research_SimulationSpeedAuthority PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationSpeedAuthority.cpp
+    ../../Source/Latebrake/Private/Vehicles/SimulationDirectionChange.cpp
+    ../../Source/Latebrake/Private/Vehicles/SimulationDriveDelivery.cpp)
+
+# Check measured local Simulation visit admission and original pit timer.
+add_latebrake_portable_research_test(SimulationPitService)
+target_sources(latebrake_research_SimulationPitService PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationPitService.cpp)
+
 # Compile the real guarded turn transition provider in portable fixtures.
 add_latebrake_portable_research_test(RivalVerifiedTurnHandoff)
 target_sources(latebrake_research_RivalVerifiedTurnHandoff PRIVATE
     ../../Source/Latebrake/Private/AI/RivalVerifiedTurnHandoff.cpp)
 
+# Exercise actual contact handback with the existing governor and pit provider.
+add_latebrake_portable_research_test(SimulationImpactRecovery)
+target_sources(latebrake_research_SimulationImpactRecovery PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationImpactRecovery.cpp
+    ../../Source/Latebrake/Private/Vehicles/SimulationSpeedAuthority.cpp
+    ../../Source/Latebrake/Private/Vehicles/SimulationPitService.cpp)
+
 # Compile the neutral finish-plane provider without the Unreal runtime.
 add_latebrake_portable_research_test(RivalFinishClearance)
 target_sources(latebrake_research_RivalFinishClearance PRIVATE
     ../../Source/Latebrake/Private/AI/RivalFinishClearance.cpp)
+
+# Compile the live qualified Arcade/Simulation rival preset bridge.
+add_latebrake_portable_research_test(RivalHandlingBridge)
+target_sources(latebrake_research_RivalHandlingBridge PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalHandlingBridge.cpp)

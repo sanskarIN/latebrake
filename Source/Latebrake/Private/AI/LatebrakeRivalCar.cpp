@@ -38,10 +38,43 @@ void ALatebrakeRivalCar::ResetOpponentTrafficMemory()
     BendLineStrategy.Reset();
 }
 
+void ALatebrakeRivalCar::ApplyDriverHandlingTransition(
+    latebrake::RivalHandlingTransition Transition)
+{
+    if (Transition == latebrake::RivalHandlingTransition::EnterSimulation)
+    {
+        SelectSimulation();
+    }
+    else if (Transition == latebrake::RivalHandlingTransition::ReturnToArcade)
+    {
+        SelectArcade();
+    }
+    else
+    {
+        return;
+    }
+
+    // Clear mode-dependent commands without reconfiguring route credit,
+    // resetting the directional trace, or refunding physical recovery.
+    ResetOpponentTrafficMemory();
+    OpponentEpoch.Reset();
+    RoadEdgeReentry.Reset();
+    VerifiedTurnHandoff.Reset();
+    GateReapproach.Reset();
+    RoutePacePreview.Reset();
+    GripPace.Reset();
+    SurfaceDamagePace.Reset();
+    SpinThrottleGuard.Reset();
+    RejoinPace.Suspend();
+    ClearAutonomousAxisSmoothing();
+}
+
 void ALatebrakeRivalCar::ResetPilot()
 {
     LastQualifiedSessionRevision = 0;
     bHasQualifiedSessionRevision = false;
+    HandlingBridge.Reset();
+    HandlingObservationSequence = 0;
     Route.Reset();
     FinishClearance.Reset();
     VerifiedTurnHandoff.Reset();
@@ -72,6 +105,8 @@ void ALatebrakeRivalCar::ConfigurePilot(int32 CheckpointCount, int32 RequiredLap
     // event or replay. The RaceProgress clock remains player-authoritative.
     LastQualifiedSessionRevision = 0;
     bHasQualifiedSessionRevision = false;
+    HandlingBridge.Reset();
+    HandlingObservationSequence = 0;
     Route.Configure(CheckpointCount, RequiredLaps);
     FinishClearance.Reset();
     VerifiedTurnHandoff.Reset();
@@ -140,6 +175,11 @@ void ALatebrakeRivalCar::ApplyFinishClearance(float DeltaSeconds, bool bRaceStil
         bRaceStillOpen, Route.IsFinished(), bMeasuredPaved && Brake.Valid,
         bMeasuredPlayer
     });
+    // Raw zero alone would still ramp down prior positive motor/yaw input.
+    if (!Rollout.Brake)
+    {
+        ClearAutonomousAxisSmoothing();
+    }
     SetAutonomousControls(0.f, 0.f, Rollout.Brake);
 }
 
@@ -162,6 +202,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         // Never carry nearly-eight seconds of pre-pause stall into
         // an immediate post-resume recovery or teleport request.
         Route.SuspendObservation();
+        HandlingBridge.Reset();
         FinishClearance.Reset();
         VerifiedTurnHandoff.Reset();
         RoadEdgeReentry.Reset();
@@ -194,6 +235,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
             static_cast<double>(DeltaSeconds)))
     {
         Route.SuspendObservation();
+        HandlingBridge.Reset();
         FinishClearance.Reset();
         VerifiedTurnHandoff.Reset();
         RoadEdgeReentry.Reset();
@@ -227,6 +269,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         CurrentSessionRevision != LastQualifiedSessionRevision)
     {
         Route.SuspendObservation();
+        HandlingBridge.Reset();
         FinishClearance.Reset();
         VerifiedTurnHandoff.Reset();
         RoadEdgeReentry.Reset();
@@ -268,6 +311,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         // An event configured with more gates than the original four-point
         // circuit must not steer the rival toward the invalid {0,0} fallback.
         Route.SuspendObservation();
+        HandlingBridge.Reset();
         FinishClearance.Reset();
         VerifiedTurnHandoff.Reset();
         RoadEdgeReentry.Reset();
@@ -304,14 +348,34 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
     const ALatebrakeCarPawn* Player = Cast<ALatebrakeCarPawn>(
         UGameplayStatics::GetPlayerPawn(this, 0));
     const bool bPlayerReady = IsValid(Player) && Player->IsRacePhysicsReady();
+    const bool bQualifiedLocalDriver = bPlayerReady && Player != this &&
+        Player->IsLocallyControlled();
+    const uint64 ObservedPlayerActor =
+        bPlayerReady ? static_cast<uint64>(Player->GetUniqueID()) + 1 : 0;
+    const uint64 ObservedPlayerPlacement =
+        bPlayerReady ? Player->GetTeleportRevision() : 0;
+    const auto HandlingTransition = HandlingBridge.Observe({
+        bQualifiedLocalDriver ? ObservedPlayerActor : 0,
+        bQualifiedLocalDriver ? ObservedPlayerPlacement : 0,
+        ++HandlingObservationSequence, static_cast<double>(DeltaSeconds),
+        bQualifiedLocalDriver,
+        bQualifiedLocalDriver &&
+            Player->GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired,
+        GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired
+    });
+    const bool bNewHandlingMode =
+        HandlingTransition != latebrake::RivalHandlingTransition::KeepCurrent;
+    if (bNewHandlingMode)
+    {
+        ApplyDriverHandlingTransition(HandlingTransition);
+    }
     // Player placement invalidates measured opponent history even when
     // GameMode's race session revision is unchanged. Keep the qualified
     // rival gate sample above and still apply fresh per-tick traffic brakes.
     const bool bSimulationTraffic =
         GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired;
     const auto TrafficEpoch = OpponentEpoch.Observe({
-        bPlayerReady ? static_cast<uint64>(Player->GetUniqueID()) + 1 : 0,
-        bPlayerReady ? Player->GetTeleportRevision() : 0,
+        ObservedPlayerActor, ObservedPlayerPlacement,
         ++OpponentEpochSequence, static_cast<double>(DeltaSeconds),
         bSimulationTraffic, bPlayerReady
     });
@@ -323,7 +387,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
     // observation interval just ended, not the next interval's decision.
     // An unavailable player also makes an automatic rejoin unqualified.
     const bool bStallEvidenceBlockedByTraffic =
-        !bPlayerReady || FollowingBrakeHold.GetRemainingSeconds() > 0.0 ||
+        bNewHandlingMode || !bPlayerReady || FollowingBrakeHold.GetRemainingSeconds() > 0.0 ||
         !TrafficEpoch.AllowOptionalTraffic;
     const bool bSimulationRecovery =
         GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired;
@@ -429,7 +493,8 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         SurfaceDamagePace.Reset();
         SpinThrottleGuard.Reset();
         StraightPassAssist.Reset();
-        if (GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired)
+        if (!bNewHandlingMode &&
+            GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired)
         {
             FinishClearance.BeginAtVerifiedFinish(Next);
             ApplyFinishClearance(DeltaSeconds, !Mode->GetRace().IsFinished());
@@ -438,6 +503,16 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         {
             SetAutonomousControls(0.f, 0.f, true);
         }
+        Super::Tick(DeltaSeconds);
+        return;
+    }
+
+    // The same physical sample could still award a verified crossing above.
+    // Do not feed the first tick after a mode transition into pace/traffic or
+    // apply the previous mode's control filters. The next tick can plan anew.
+    if (bNewHandlingMode)
+    {
+        SetAutonomousControls(0.f, 0.f, true);
         Super::Tick(DeltaSeconds);
         return;
     }
