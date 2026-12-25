@@ -3176,3 +3176,8 @@ target_sources(latebrake_research_RivalRearCourtesy PRIVATE
 add_latebrake_portable_research_test(RivalObstructionHistory)
 target_sources(latebrake_research_RivalObstructionHistory PRIVATE
     ../../Source/Latebrake/Private/AI/RivalObstructionHistory.cpp)
+
+# Compile the authored intersection arrival and throttle advisory provider.
+add_latebrake_portable_research_test(RivalJunctionConflictPace)
+target_sources(latebrake_research_RivalJunctionConflictPace PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalJunctionConflictPace.cpp)

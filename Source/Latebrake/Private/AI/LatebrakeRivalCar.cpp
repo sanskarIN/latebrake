@@ -61,6 +61,7 @@ void ALatebrakeRivalCar::ApplyDriverHandlingTransition(
     RoadEdgeReentry.Reset();
     RearCourtesy.Reset();
     ObstructionHistory.Reset();
+    JunctionConflictPace.Reset();
     VerifiedTurnHandoff.Reset();
     GateReapproach.Reset();
     RoutePacePreview.Reset();
@@ -83,6 +84,7 @@ void ALatebrakeRivalCar::ResetPilot()
     RoadEdgeReentry.Reset();
     RearCourtesy.Reset();
     ObstructionHistory.Reset();
+    JunctionConflictPace.Reset();
     RejoinPace.Reset();
     RivalGateTrace.Reset();
     GateReapproach.Reset();
@@ -117,6 +119,7 @@ void ALatebrakeRivalCar::ConfigurePilot(int32 CheckpointCount, int32 RequiredLap
     RoadEdgeReentry.Reset();
     RearCourtesy.Reset();
     ObstructionHistory.Reset();
+    JunctionConflictPace.Reset();
     RejoinPace.Reset();
     RivalGateTrace.Reset();
     GateReapproach.Reset();
@@ -214,6 +217,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         RoadEdgeReentry.Reset();
         RearCourtesy.Reset();
         ObstructionHistory.Reset();
+        JunctionConflictPace.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -249,6 +253,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         RoadEdgeReentry.Reset();
         RearCourtesy.Reset();
         ObstructionHistory.Reset();
+        JunctionConflictPace.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -285,6 +290,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         RoadEdgeReentry.Reset();
         RearCourtesy.Reset();
         ObstructionHistory.Reset();
+        JunctionConflictPace.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -329,6 +335,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         RoadEdgeReentry.Reset();
         RearCourtesy.Reset();
         ObstructionHistory.Reset();
+        JunctionConflictPace.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -457,6 +464,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         RoadEdgeReentry.Reset();
         RearCourtesy.Reset();
         ObstructionHistory.Reset();
+        JunctionConflictPace.Reset();
         RivalGateTrace.Reset();
         GateReapproach.Reset();
         BendLineStrategy.Reset();
@@ -501,6 +509,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         RoadEdgeReentry.Reset();
         RearCourtesy.Reset();
         ObstructionHistory.Reset();
+        JunctionConflictPace.Reset();
         RejoinPace.Reset();
         RivalGateTrace.Reset();
         GateReapproach.Reset();
@@ -863,8 +872,25 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         bAllowOpponentTactics && bPlayerReady && Player->IsLocallyControlled(),
         bCourtesyPriorityBlocked
     });
-    const latebrake::PilotCommand FollowingCommand =
+    const latebrake::PilotCommand ObstructionPaced =
         ObstructionHistory.ApplyHandback(Courtesy.Command);
+    // Before a real gate, these measured cars may approach the authored
+    // corner from different road slabs. The optional projection never
+    // asks for a brake, new steering, or a checkpoint result.
+    const auto PlayerRoad = bSimulationTraffic && bPlayerReady
+        ? Player->GetGroundContactReadout() : latebrake::ChassisContactReadout{};
+    const bool bJunctionPairQualified = bAllowOpponentTactics && bPlayerReady &&
+        Player->IsLocallyControlled() &&
+        ReentrySupport.Live && ReentrySupport.QualifiedProbes >= 2 &&
+        PlayerRoad.Live && PlayerRoad.QualifiedProbes >= 2 &&
+        PassSample.Paved && Player->GetSurfaceTraction().HasValidSample() &&
+        !Player->GetSurfaceTraction().IsOffPavement();
+    const latebrake::PilotCommand FollowingCommand =
+        JunctionConflictPace.Apply(ObstructionPaced, {
+            LocalTrafficSnapshot, ObservedPlayerPlacement, bJunctionPairQualified,
+            bCourtesyPriorityBlocked || RearCourtesy.OwnsLane() ||
+                Observation.Advanced
+        }).Command;
     if (Courtesy.Phase == latebrake::RivalRearCourtesyPhase::WaitingForClearance &&
         FollowingCommand.Brake && !RoadEdge.Command.Brake && !bCourtesyPriorityBlocked)
     {
