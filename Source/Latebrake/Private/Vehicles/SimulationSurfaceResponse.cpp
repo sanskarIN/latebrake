@@ -13,6 +13,14 @@ namespace
 {
 constexpr double MaximumSurfaceCoordinate = 25000.0;
 constexpr double MaximumSurfaceSpeedCmPerSecond = 15000.0;
+constexpr double MaximumSurfaceYawRadiansPerSecond = 40.0;
+// Real FL/FR/RL/RR probe offsets are 122×68 cm. Bound the planar
+// lever arm with margin for the locked-pitch/roll chassis; not a tire radius.
+constexpr double MaxProbeArmCm = 165.0;
+constexpr double ContactPointNoiseCm = 4.0;
+constexpr double StationaryChassisSpeedCmPerSecond = 1.0;
+constexpr double StationaryChassisYawRadiansPerSecond = 0.01;
+constexpr double MinimumTravelCm = 1.0e-7;
 constexpr double ShoulderBlendWidthCm = 90.0;
 constexpr double PickupBuildDistanceCm = 260.0;
 constexpr double PickupCleanDistanceCm = 1300.0;
@@ -117,21 +125,97 @@ struct PickupResponse final
     double End = 0.0;
 };
 
-PickupResponse AdvancePickup(double prior, double target, double simulatedTravel) noexcept
+struct TravelResult final
 {
-    const double scale = target > prior ? PickupBuildDistanceCm : PickupCleanDistanceCm;
-    const double x = simulatedTravel / scale;
-    // This state follows distance, not session time. A stationary car
-    // retains its residue while still seeing the current footprint.
-    const double approach = -std::expm1(-x);
-    const double average = x < 1.0e-4
-        ? x * (0.5 - x * (1.0 / 6.0 - x / 24.0))
-        : 1.0 - approach / x;
-    const double low = std::min(prior, target);
-    const double high = std::max(prior, target);
-    const double change = target - prior;
-    return {std::clamp(prior + change * average, low, high),
-        std::clamp(prior + change * approach, low, high)};
+    SurfaceTravelEvidence Evidence = SurfaceTravelEvidence::Unavailable;
+    double Distance = 0.0;
+};
+
+TravelResult AdmitTravel(const SimulationSurfacePoint& point,
+    double previousX, double previousY, double priorSpeed, double priorYaw,
+    const SimulationSurfaceFrame& frame) noexcept
+{
+    // Only consecutive qualified endpoints can certify observed planar
+    // patch travel. Chassis speed and yaw are upper bounds, never distance
+    // sources. In a turn, actual inner/outer probe chords may differ.
+    const double distance = std::hypot(point.X - previousX, point.Y - previousY);
+    const double maxSpeed = std::max(priorSpeed, frame.PlanarSpeedCmPerSecond);
+    const double maxYaw = std::max(std::abs(priorYaw), std::abs(frame.YawRadiansPerSecond));
+    const bool still = maxSpeed <= StationaryChassisSpeedCmPerSecond &&
+        maxYaw <= StationaryChassisYawRadiansPerSecond;
+    const double envelope = ContactPointNoiseCm + (still ? 0.0 :
+        (maxSpeed + MaxProbeArmCm * maxYaw) * frame.Ground.DeltaSeconds);
+    if (distance > envelope)
+        return {SurfaceTravelEvidence::Discontinuity, 0.0};
+    if (still || distance <= MinimumTravelCm)
+        return {SurfaceTravelEvidence::Stationary, 0.0};
+    return {SurfaceTravelEvidence::Measured, distance};
+}
+
+PickupResponse LinearExposureStep(double prior, double first, double last,
+    double distance, double scale) noexcept
+{
+    if (distance <= MinimumTravelCm)
+        return {prior, prior};
+
+    // Solve d(pickup)/d(distance)=(exposure-pickup)/scale with a linear
+    // exposure reconstruction between measured endpoints. Use the exact
+    // distance mean for same-frame grip, not only the endpoint state.
+    const double x = distance / scale;
+    const double rise = -std::expm1(-x);
+    double rampEnd;
+    double rampMean;
+    if (x < .001)
+    {
+        rampEnd = x * (.5 - x * (1.0 / 6.0 - x * (1.0 / 24.0 -
+            x * (1.0 / 120.0 - x / 720.0))));
+        rampMean = x * (1.0 / 6.0 - x * (1.0 / 24.0 -
+            x * (1.0 / 120.0 - x / 720.0)));
+    }
+    else
+    {
+        rampEnd = 1.0 - rise / x;
+        rampMean = .5 - rampEnd / x;
+    }
+    const double gap = first - prior;
+    const double change = last - first;
+    const double lo = std::min({prior, first, last});
+    const double hi = std::max({prior, first, last});
+    return {std::clamp(prior + gap * rampEnd + change * rampMean, lo, hi),
+        std::clamp(prior + gap * rise + change * rampEnd, lo, hi)};
+}
+
+PickupResponse AdvancePickup(double prior, double first, double last,
+    double distance) noexcept
+{
+    if (distance <= MinimumTravelCm)
+        return {prior, prior};
+
+    const double balance = first - prior;
+    const double change = last - first;
+    const bool buildingAtStart = balance > 0.0 || (balance == 0.0 && change > 0.0);
+    const double initialScale = buildingAtStart ? PickupBuildDistanceCm : PickupCleanDistanceCm;
+    const bool mayCross = (balance < 0.0 && change > 0.0) ||
+        (balance > 0.0 && change < 0.0);
+    if (!mayCross)
+        return LinearExposureStep(prior, first, last, distance, initialScale);
+
+    // Under a linear gate the exposure-minus-pickup error can cross zero
+    // once. Solve that point and switch between the existing build/clean
+    // rates there; splitting a linear segment elsewhere gives the same
+    // endpoint and weighted mean within floating-point rounding.
+    const double ratio = (std::abs(balance) / std::abs(change)) * (distance / initialScale);
+    const double crossing = initialScale * std::log1p(ratio);
+    if (!(crossing < distance))
+        return LinearExposureStep(prior, first, last, distance, initialScale);
+
+    const double fraction = crossing / distance;
+    const double switchExposure = std::lerp(first, last, fraction);
+    const auto before = LinearExposureStep(prior, first, switchExposure, crossing, initialScale);
+    const double finalScale = buildingAtStart ? PickupCleanDistanceCm : PickupBuildDistanceCm;
+    const auto after = LinearExposureStep(switchExposure, switchExposure, last,
+        distance - crossing, finalScale);
+    return {std::lerp(after.Mean, before.Mean, fraction), after.End};
 }
 
 struct FootprintAggregate final
@@ -188,7 +272,11 @@ SimulationSurfaceOutput SimulationSurfaceResponse::Advance(
     }
 
     const double elapsed = frame.Ground.DeltaSeconds;
-    const double travel = elapsed * frame.PlanarSpeedCmPerSecond;
+    // Angular velocity is supplementary travel evidence. An out-of-domain
+    // value may not authorize pickup/cleaning, but must not remove real
+    // current contact or direct surface grip at a fast-spinning chassis.
+    const bool yawUsable = std::isfinite(frame.YawRadiansPerSecond) &&
+        std::abs(frame.YawRadiansPerSecond) <= MaximumSurfaceYawRadiansPerSecond;
     SimulationSurfaceOutput output;
     output.Valid = true;
     output.HasDriveContact = measured.HasDriveContact;
@@ -201,6 +289,9 @@ SimulationSurfaceOutput SimulationSurfaceResponse::Advance(
         auto& corner = output.Corners[i];
         if (!measured.Qualified[i] || !measured.HasDriveContact)
         {
+            // A retained residue is not permission to draw a travel chord
+            // through an airborne/missing/insufficiently supported frame.
+            state.HasConsecutivePoint = false;
             if (state.HasHistory)
             {
                 state.UnobservedSeconds = std::min(MaximumTrackedGapSeconds,
@@ -217,7 +308,26 @@ SimulationSurfaceOutput SimulationSurfaceResponse::Advance(
         corner.Qualified = true;
         corner.DistancePastPavementCm = measured.DistancePastPavement[i];
         corner.ShoulderExposure = ShoulderExposure(corner.DistancePastPavementCm);
-        const auto pickup = AdvancePickup(state.Pickup, corner.ShoulderExposure, travel);
+        const auto& point = frame.Points[i];
+        const TravelResult travel = !yawUsable
+            ? TravelResult{SurfaceTravelEvidence::Discontinuity, 0.0}
+            : state.HasConsecutivePoint
+                ? AdmitTravel(point, state.PreviousX, state.PreviousY,
+                    state.PreviousChassisSpeed, state.PreviousChassisYaw, frame)
+                : TravelResult{SurfaceTravelEvidence::Baseline, 0.0};
+        corner.TravelEvidence = travel.Evidence;
+        corner.ObservedPlanarTravelCm = travel.Distance;
+        const auto pickup = AdvancePickup(state.Pickup, state.PreviousExposure,
+            corner.ShoulderExposure, travel.Distance);
+        // Rebase after an implausible jump; it changes current direct
+        // geometry, but neither invents contaminating travel nor washes
+        // away retained residue. A subsequent real pair can advance again.
+        state.HasConsecutivePoint = yawUsable;
+        state.PreviousX = point.X;
+        state.PreviousY = point.Y;
+        state.PreviousExposure = corner.ShoulderExposure;
+        state.PreviousChassisSpeed = frame.PlanarSpeedCmPerSecond;
+        state.PreviousChassisYaw = frame.YawRadiansPerSecond;
         state.Pickup = pickup.End;
         state.UnobservedSeconds = 0.0;
         state.HasHistory = true;

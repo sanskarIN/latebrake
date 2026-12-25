@@ -3177,7 +3177,38 @@ add_latebrake_portable_research_test(RivalObstructionHistory)
 target_sources(latebrake_research_RivalObstructionHistory PRIVATE
     ../../Source/Latebrake/Private/AI/RivalObstructionHistory.cpp)
 
+# Verify the supplied axle continuity model in the portable suite.
+add_latebrake_portable_research_test(SimulationAxleLoadContinuity)
+target_sources(latebrake_research_SimulationAxleLoadContinuity PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationAxleLoadContinuity.cpp)
+
 # Compile the authored intersection arrival and throttle advisory provider.
 add_latebrake_portable_research_test(RivalJunctionConflictPace)
 target_sources(latebrake_research_RivalJunctionConflictPace PRIVATE
     ../../Source/Latebrake/Private/AI/RivalJunctionConflictPace.cpp)
+
+# Compile the measured contact handback and original throttle-filter control.
+add_latebrake_portable_research_test(RivalLandingHandback)
+target_sources(latebrake_research_RivalLandingHandback PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalLandingHandback.cpp)
+
+add_latebrake_portable_research_test(SimulationYawSaturation)
+target_sources(latebrake_research_SimulationYawSaturation PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationYawSaturation.cpp
+)
+
+# Compile grid launch metering against the actual two marked starter slots.
+add_latebrake_portable_research_test(RivalGridLaunchExposure)
+target_sources(latebrake_research_RivalGridLaunchExposure PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalGridLaunchExposure.cpp)
+
+add_latebrake_portable_research_test(SimulationPowerReapplication)
+target_sources(latebrake_research_SimulationPowerReapplication PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationPowerReapplication.cpp
+    ../../Source/Latebrake/Private/Vehicles/SimulationDriveDelivery.cpp
+)
+
+# Compile the verified post-placement alternate corridor strategy.
+add_latebrake_portable_research_test(RivalRecoveryCorridorHandoff)
+target_sources(latebrake_research_RivalRecoveryCorridorHandoff PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalRecoveryCorridorHandoff.cpp)

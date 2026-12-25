@@ -34,7 +34,8 @@ class GearAwareMotorPowerBindingTests(unittest.TestCase):
             "CollisionDamage.MotorMultiplier()",
             "latebrake::GearAwareMotorPowerFactor(",
             "const float ActiveSpeedCap = MaxSpeed * CurrentNitroSpeedCapScale;",
-            "Chassis->AddForce(Forward * DriveForce * EffectiveThrottle *",
+            "const FVector BaseMotorForce = Forward * DriveForce * EffectiveThrottle *",
+            "Chassis->AddForce(BaseMotorForce);",
             "latebrake::LimitPlanarReverseSpeed(",
         )
         offsets = [tick.index(x) for x in required]
@@ -45,16 +46,21 @@ class GearAwareMotorPowerBindingTests(unittest.TestCase):
         tick = self.car.split("void ALatebrakeCarPawn::Tick(", 1)[1].split(
             "void ALatebrakeCarPawn::ApplySignalLights(", 1)[0]
         self.assertEqual(tick.count(
-            "* ImpactMotorScale * EngineMotorScale * GearPowerFactor);"), 3)
+            "* ImpactMotorScale * EngineMotorScale * GearPowerFactor);"), 2)
+        self.assertEqual(tick.count("Chassis->AddForce(BaseMotorForce);"), 1)
+        self.assertIn(
+            "const FVector BaseMotorForce = Forward * DriveForce * EffectiveThrottle *\n"
+            "            static_cast<float>(Surface.MotorMultiplier) * ImpactMotorScale * EngineMotorScale * GearPowerFactor;",
+            tick)
         self.assertIn("EngineThermal.MotorMultiplier", tick)
         self.assertEqual(tick.count(
-            "Chassis->AddForce(Forward * DriveForce * EffectiveThrottle *"), 3)
+            "Chassis->AddForce(Forward * DriveForce * EffectiveThrottle *"), 2)
         self.assertIn("CombinedBoost.NitroExtra", tick)
         self.assertIn("DraftExtraForce = CombinedBoost.DraftExtra;", tick)
         self.assertIn("static_cast<double>(EffectiveThrottle)", tick)
         self.assertIn("static_cast<double>(LongitudinalSpeed)", tick)
         self.assertIn("static_cast<double>(MaxSpeed * CurrentNitroSpeedCapScale)", tick)
-        self.assertIn("bArcade));", tick)
+        self.assertIn("bArcade) * TransmissionFrame.PropulsionFactor *\n            ContactTractionScale", tick)
 
     def test_braking_and_reversing_are_not_modified_by_gear_taper(self):
         tick = self.car.split("void ALatebrakeCarPawn::Tick(", 1)[1].split(

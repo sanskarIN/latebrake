@@ -2,6 +2,7 @@
 
 #include "Vehicles/ChassisGroundContactTraction.h"
 #include "Vehicles/OpposingThrottleBraking.h"
+#include "Vehicles/SimulationEngineBrakeBlend.h"
 
 #include <cstdint>
 
@@ -54,6 +55,7 @@ public:
     SimulationDirectionOutput Advance(const SimulationDirectionSample& input) noexcept;
 
 private:
+    SimulationEngineBrakeBlend EngineBrake;
     std::uint64_t PreviousEpoch = 0;
     double PreviousSpeed = 0.0;
     double NearStopSeconds = 0.0;

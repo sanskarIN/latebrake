@@ -23,6 +23,16 @@ struct SimulationSurfaceFrame final
     std::array<SimulationSurfacePoint, 4> Points{}; // FL, FR, RL, RR
     double PlanarSpeedCmPerSecond = 0.0;
     std::uint64_t ContactEpoch = 0; // accepted pawn teleport/recovery generation
+    double YawRadiansPerSecond = 0.0; // real chassis angular velocity about Z
+};
+
+enum class SurfaceTravelEvidence
+{
+    Unavailable,
+    Baseline,
+    Stationary,
+    Measured,
+    Discontinuity
 };
 
 struct SimulationSurfaceCorner final
@@ -33,6 +43,8 @@ struct SimulationSurfaceCorner final
     double Pickup = 0.0; // modeled endpoint, 0 clean to 1 loaded
     double GripMultiplier = 1.0;
     double UnobservedSeconds = 0.0;
+    double ObservedPlanarTravelCm = 0.0; // accepted consecutive hit-point chord
+    SurfaceTravelEvidence TravelEvidence = SurfaceTravelEvidence::Unavailable;
 };
 
 struct SimulationSurfaceOutput final
@@ -67,6 +79,12 @@ private:
         double Pickup = 0.0;
         double UnobservedSeconds = 0.0;
         bool HasHistory = false;
+        bool HasConsecutivePoint = false;
+        double PreviousX = 0.0;
+        double PreviousY = 0.0;
+        double PreviousExposure = 0.0;
+        double PreviousChassisSpeed = 0.0;
+        double PreviousChassisYaw = 0.0;
     };
 
     std::array<CornerState, 4> State{};

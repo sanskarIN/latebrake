@@ -24,14 +24,18 @@
 #include "Vehicles/ArcadeEngineHeat.h"
 #include "Vehicles/AutomaticTransmission.h"
 #include "Vehicles/LongitudinalLoadTransfer.h"
+#include "Vehicles/SimulationAxleLoadContinuity.h"
 #include "Vehicles/SimulationAxleBrakes.h"
 #include "Vehicles/SimulationDriveDelivery.h"
+#include "Vehicles/SimulationPowerReapplication.h"
+#include "Vehicles/SimulationLaunchAdmission.h"
 #include "Vehicles/SimulationImpactRecovery.h"
 #include "Vehicles/SimulationDirectionChange.h"
 #include "Vehicles/SimulationSpeedAuthority.h"
 #include "Vehicles/SimulationSurfaceResponse.h"
 #include "Vehicles/SimulationTireThermal.h"
 #include "Vehicles/SimulationSteeringAuthority.h"
+#include "Vehicles/SimulationYawSaturation.h"
 #include "Vehicles/SimulationBrakeGrade.h"
 #include "Vehicles/ChassisContactReadout.h"
 #include "Vehicles/ArcadeCollisionDamage.h"
@@ -86,7 +90,7 @@ public:
     float GetForwardSpeedKmH() const;
     const latebrake::DrivingSessionStats& GetDrivingStats() const { return DrivingStats; }
     latebrake::CameraView GetCameraView() const noexcept { return CameraViews.Current(); }
-    void ResetDrivingStats() { LookBackReleased(); ResetSpeedCameraFov(); ResetCornerCameraYaw(); DrivingStats.Reset(); DriftMeter.Reset(); GForceMeter.Reset(); SlipAngleMeter.Reset(); SpinAssist.Reset(); LateralGripResponse.Suspend(); TireCondition.Reset(); BrakeHeat.Reset(); EngineHeat.Reset(); CollisionDamage.Reset(); SurfaceTraction.Reset(); SimulationSurface.Reset(); TireThermal.Reset(); SteeringGripController.Reset(); BrakeGradeController.Reset(); Transmission.Reset(); SimulationDrive.Reset(); ImpactRecovery.Reset(); DirectionChange.Suspend(); SpeedAuthority.Suspend(); LastGroundContact = {}; BrakeDistance.Reset(); SimulationBrakes.Reset(); NitroBoost.Reset(); PitService.Reset(); SimulationPit.Reset(); bPitServiceHeld = false; TouchPit.Clear(); CurrentNitroSpeedCapScale = 1.f; SlipstreamBoost.Reset(); CurrentDraftAppliedFraction = 0.f; WheelMotion.Reset(); ApplyWheelVisualPose(); }
+    void ResetDrivingStats() { LookBackReleased(); ResetSpeedCameraFov(); ResetCornerCameraYaw(); DrivingStats.Reset(); DriftMeter.Reset(); GForceMeter.Reset(); SlipAngleMeter.Reset(); SpinAssist.Reset(); LateralGripResponse.Suspend(); TireCondition.Reset(); BrakeHeat.Reset(); EngineHeat.Reset(); CollisionDamage.Reset(); SurfaceTraction.Reset(); SimulationSurface.Reset(); TireThermal.Reset(); SteeringGripController.Reset(); YawSaturation.Suspend(); BrakeGradeController.Reset(); Transmission.Reset(); SimulationDrive.Reset(); PowerReapplication.Suspend(); LaunchAdmission.Reset(); ImpactRecovery.Reset(); DirectionChange.Suspend(); SpeedAuthority.Suspend(); LastGroundContact = {}; BrakeDistance.Reset(); SimulationBrakes.Reset(); SimulationAxleLoad.Reset(); NitroBoost.Reset(); PitService.Reset(); SimulationPit.Reset(); bPitServiceHeld = false; TouchPit.Clear(); CurrentNitroSpeedCapScale = 1.f; SlipstreamBoost.Reset(); CurrentDraftAppliedFraction = 0.f; WheelMotion.Reset(); ApplyWheelVisualPose(); }
     const latebrake::DriftComboMeter& GetDriftMeter() const { return DriftMeter; }
     const latebrake::VehicleGForceMeter& GetVehicleGForceMeter() const { return GForceMeter; }
     const latebrake::ChassisSlipAngleMeter& GetChassisSlipAngleMeter() const { return SlipAngleMeter; }
@@ -158,6 +162,17 @@ protected:
     {
         SmoothedThrottle = 0.f;
         SmoothedSteering = 0.f;
+    }
+
+    // An optional autonomous forward cap must also constrain the existing
+    // filtered throttle before a base physics tick. Never touch steering,
+    // reverse demand, input selection or player controller state.
+    void CapAutonomousForwardThrottleHistory(float Ceiling) noexcept
+    {
+        if (Ceiling >= 0.f && Ceiling < 1.f && SmoothedThrottle > Ceiling)
+        {
+            SmoothedThrottle = Ceiling;
+        }
     }
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vehicle")
@@ -336,14 +351,18 @@ private:
     latebrake::ArcadeEngineHeat EngineHeat;
     latebrake::AutomaticTransmission Transmission;
     latebrake::LongitudinalLoadTransfer LongitudinalTransfer;
+    latebrake::SimulationAxleLoadContinuity SimulationAxleLoad;
     latebrake::SimulationAxleBrakes SimulationBrakes;
     latebrake::SimulationDriveDelivery SimulationDrive;
+    latebrake::SimulationPowerReapplication PowerReapplication;
+    latebrake::SimulationLaunchAdmission LaunchAdmission;
     latebrake::SimulationImpactRecovery ImpactRecovery;
     latebrake::SimulationDirectionChange DirectionChange;
     latebrake::SimulationSpeedAuthority SpeedAuthority;
     latebrake::SimulationSurfaceResponse SimulationSurface;
     latebrake::SimulationTireThermal TireThermal;
     latebrake::SimulationSteeringAuthority SteeringGripController;
+    latebrake::SimulationYawSaturation YawSaturation;
     latebrake::SimulationBrakeGrade BrakeGradeController;
     latebrake::ChassisGroundContactOutput LastGroundContact{};
     latebrake::ArcadeCollisionDamage CollisionDamage;
