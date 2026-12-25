@@ -106,6 +106,23 @@ class CheckpointQALogTests(unittest.TestCase):
         self.assertEqual(old["version"], "v0.5.4-source-development")
         self.assertFalse(old["source_authenticity_verified"])
 
+    def test_runtime_frame_time_column_aggregates_without_breaking_legacy(self):
+        current = record(invalid_velocity=6) + " invalid-frame-time=12"
+        report = summarize_log(current + "\n" + record())
+        row = report["gate_summaries"][0]
+        self.assertEqual(row["invalid_velocity"], 6)
+        self.assertEqual(row["invalid_frame_time"], 12)
+        self.assertEqual(row["windows"], 2)
+        self.assertFalse(report["unreal_build_or_gameplay_verified"])
+
+    def test_malformed_frame_time_column_cannot_hide_as_legacy(self):
+        for suffix in ("oops", "-1", "1.5", "4 invalid-frame-time=2"):
+            with self.subTest(suffix=suffix):
+                with self.assertRaisesRegex(QALogError, "malformed"):
+                    summarize_log(record() + " invalid-frame-time=" + suffix)
+        with self.assertRaisesRegex(QALogError, "exceed sampled"):
+            summarize_log(record() + " invalid-frame-time=100")
+
     def test_summary_cannot_claim_engine_verification(self):
         report = summarize_log(record())
         self.assertIn("verify the installed Unreal game", report["warning"])

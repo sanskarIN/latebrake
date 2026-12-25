@@ -16,7 +16,8 @@ enum class CheckpointTraceDecision
     InitialBaseline,
     TeleportRebase,
     InvalidPosition,
-    GateRejected
+    GateRejected,
+    InvalidFrameTime
 };
 
 struct CheckpointTraceResult final
@@ -40,6 +41,7 @@ inline constexpr const char* CheckpointTraceDecisionName(
     case CheckpointTraceDecision::TeleportRebase: return "teleport-rebase";
     case CheckpointTraceDecision::InvalidPosition: return "invalid-position";
     case CheckpointTraceDecision::GateRejected: return "gate-rejected";
+    case CheckpointTraceDecision::InvalidFrameTime: return "invalid-frame-time";
     }
     return "unknown";
 }
