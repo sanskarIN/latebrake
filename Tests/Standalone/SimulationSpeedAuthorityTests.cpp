@@ -78,10 +78,20 @@ void RealDirectionAndBrakePriority()
     Require(authority.Advance(frame).ForceX == 0., "brake release starts a new endpoint pair");
     auto forward = Road();
     SimulationDirectionChange pedal;
-    const auto opposing = pedal.Advance({forward.Contact, forward.ContactEpoch,
-        6500., 6500., forward.MassKg, -1., 1., 1., 1., false});
-    Require(opposing.Brake.OpposingThrottle && opposing.Brake.ForwardForce < 0.,
-        "real opposite-pedal plan claims this longitudinal interval");
+    const SimulationDirectionSample demand{forward.Contact, forward.ContactEpoch,
+        6500., 6500., forward.MassKg, -1., 1., 1., 1., false};
+    const auto baseline = pedal.Advance(demand);
+    Require(baseline.Valid && baseline.Brake.OpposingThrottle &&
+        !baseline.AllowsPropulsion() && baseline.Brake.ForwardForce == 0.,
+        "first opposing endpoint interlocks propulsion without inventing elapsed braking");
+    forward.OtherLongitudinalBrake = baseline.Brake.OpposingThrottle;
+    const auto firstPriority = authority.Advance(forward);
+    Require(firstPriority.Phase == SimulationSpeedPhase::BrakePriority &&
+        firstPriority.ForceX == 0., "first opposing endpoint holds governor priority");
+    const auto opposing = pedal.Advance(demand);
+    Require(opposing.Valid && opposing.Brake.OpposingThrottle &&
+        !opposing.AllowsPropulsion() && opposing.Brake.ForwardForce < 0.,
+        "second coherent opposing endpoint delivers real retarding force");
     forward.OtherLongitudinalBrake = opposing.Brake.OpposingThrottle;
     const auto prioritized = authority.Advance(forward);
     Require(prioritized.Phase == SimulationSpeedPhase::BrakePriority &&
