@@ -27,6 +27,7 @@
 #include "Vehicles/SimulationAxleLoadContinuity.h"
 #include "Vehicles/SimulationAxleBrakes.h"
 #include "Vehicles/SimulationDriveDelivery.h"
+#include "Vehicles/SimulationPowerReapplication.h"
 #include "Vehicles/SimulationLaunchAdmission.h"
 #include "Vehicles/SimulationImpactRecovery.h"
 #include "Vehicles/SimulationDirectionChange.h"
@@ -89,7 +90,7 @@ public:
     float GetForwardSpeedKmH() const;
     const latebrake::DrivingSessionStats& GetDrivingStats() const { return DrivingStats; }
     latebrake::CameraView GetCameraView() const noexcept { return CameraViews.Current(); }
-    void ResetDrivingStats() { LookBackReleased(); ResetSpeedCameraFov(); ResetCornerCameraYaw(); DrivingStats.Reset(); DriftMeter.Reset(); GForceMeter.Reset(); SlipAngleMeter.Reset(); SpinAssist.Reset(); LateralGripResponse.Suspend(); TireCondition.Reset(); BrakeHeat.Reset(); EngineHeat.Reset(); CollisionDamage.Reset(); SurfaceTraction.Reset(); SimulationSurface.Reset(); TireThermal.Reset(); SteeringGripController.Reset(); YawSaturation.Suspend(); BrakeGradeController.Reset(); Transmission.Reset(); SimulationDrive.Reset(); LaunchAdmission.Reset(); ImpactRecovery.Reset(); DirectionChange.Suspend(); SpeedAuthority.Suspend(); LastGroundContact = {}; BrakeDistance.Reset(); SimulationBrakes.Reset(); SimulationAxleLoad.Reset(); NitroBoost.Reset(); PitService.Reset(); SimulationPit.Reset(); bPitServiceHeld = false; TouchPit.Clear(); CurrentNitroSpeedCapScale = 1.f; SlipstreamBoost.Reset(); CurrentDraftAppliedFraction = 0.f; WheelMotion.Reset(); ApplyWheelVisualPose(); }
+    void ResetDrivingStats() { LookBackReleased(); ResetSpeedCameraFov(); ResetCornerCameraYaw(); DrivingStats.Reset(); DriftMeter.Reset(); GForceMeter.Reset(); SlipAngleMeter.Reset(); SpinAssist.Reset(); LateralGripResponse.Suspend(); TireCondition.Reset(); BrakeHeat.Reset(); EngineHeat.Reset(); CollisionDamage.Reset(); SurfaceTraction.Reset(); SimulationSurface.Reset(); TireThermal.Reset(); SteeringGripController.Reset(); YawSaturation.Suspend(); BrakeGradeController.Reset(); Transmission.Reset(); SimulationDrive.Reset(); PowerReapplication.Suspend(); LaunchAdmission.Reset(); ImpactRecovery.Reset(); DirectionChange.Suspend(); SpeedAuthority.Suspend(); LastGroundContact = {}; BrakeDistance.Reset(); SimulationBrakes.Reset(); SimulationAxleLoad.Reset(); NitroBoost.Reset(); PitService.Reset(); SimulationPit.Reset(); bPitServiceHeld = false; TouchPit.Clear(); CurrentNitroSpeedCapScale = 1.f; SlipstreamBoost.Reset(); CurrentDraftAppliedFraction = 0.f; WheelMotion.Reset(); ApplyWheelVisualPose(); }
     const latebrake::DriftComboMeter& GetDriftMeter() const { return DriftMeter; }
     const latebrake::VehicleGForceMeter& GetVehicleGForceMeter() const { return GForceMeter; }
     const latebrake::ChassisSlipAngleMeter& GetChassisSlipAngleMeter() const { return SlipAngleMeter; }
@@ -353,6 +354,7 @@ private:
     latebrake::SimulationAxleLoadContinuity SimulationAxleLoad;
     latebrake::SimulationAxleBrakes SimulationBrakes;
     latebrake::SimulationDriveDelivery SimulationDrive;
+    latebrake::SimulationPowerReapplication PowerReapplication;
     latebrake::SimulationLaunchAdmission LaunchAdmission;
     latebrake::SimulationImpactRecovery ImpactRecovery;
     latebrake::SimulationDirectionChange DirectionChange;

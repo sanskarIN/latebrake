@@ -65,6 +65,7 @@ void ALatebrakeRivalCar::ApplyDriverHandlingTransition(
     JunctionConflictPace.Reset();
     LandingHandback.Reset();
     GridLaunchExposure.Reset();
+    RecoveryCorridorHandoff.Reset();
     VerifiedTurnHandoff.Reset();
     GateReapproach.Reset();
     RoutePacePreview.Reset();
@@ -90,6 +91,7 @@ void ALatebrakeRivalCar::ResetPilot()
     JunctionConflictPace.Reset();
     LandingHandback.Reset();
     GridLaunchExposure.Reset();
+    RecoveryCorridorHandoff.Reset();
     RejoinPace.Reset();
     RivalGateTrace.Reset();
     GateReapproach.Reset();
@@ -127,6 +129,7 @@ void ALatebrakeRivalCar::ConfigurePilot(int32 CheckpointCount, int32 RequiredLap
     JunctionConflictPace.Reset();
     LandingHandback.Reset();
     GridLaunchExposure.Reset();
+    RecoveryCorridorHandoff.Reset();
     RejoinPace.Reset();
     RivalGateTrace.Reset();
     GateReapproach.Reset();
@@ -239,6 +242,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         JunctionConflictPace.Reset();
         LandingHandback.Reset();
         GridLaunchExposure.Reset();
+        RecoveryCorridorHandoff.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -277,6 +281,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         JunctionConflictPace.Reset();
         LandingHandback.Reset();
         GridLaunchExposure.Reset();
+        RecoveryCorridorHandoff.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -316,6 +321,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         JunctionConflictPace.Reset();
         LandingHandback.Reset();
         GridLaunchExposure.Reset();
+        RecoveryCorridorHandoff.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -363,6 +369,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         JunctionConflictPace.Reset();
         LandingHandback.Reset();
         GridLaunchExposure.Reset();
+        RecoveryCorridorHandoff.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -494,6 +501,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         JunctionConflictPace.Reset();
         LandingHandback.Reset();
         GridLaunchExposure.Reset();
+        RecoveryCorridorHandoff.Reset();
         RivalGateTrace.Reset();
         GateReapproach.Reset();
         BendLineStrategy.Reset();
@@ -520,6 +528,9 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         const bool bReported = Route.ReportRecoveryResult(bRecovered);
         RejoinPace.OnRecoveryResult(bReported && bRecovered &&
             GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired);
+        RecoveryCorridorHandoff.OnVerifiedLateralPlacement(RecoveryIndex, RecoveryLanding,
+            bSimulationRecovery && bReported && bRecovered, static_cast<uint64>(GFrameCounter),
+            GetTeleportRevision(), ObservedPlayerActor, ObservedPlayerPlacement);
         if (!bReported || !bRecovered)
         {
             UE_LOG(LogTemp, Warning,
@@ -541,6 +552,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         JunctionConflictPace.Reset();
         LandingHandback.Reset();
         GridLaunchExposure.Reset();
+        RecoveryCorridorHandoff.Reset();
         RejoinPace.Reset();
         RivalGateTrace.Reset();
         GateReapproach.Reset();
@@ -803,7 +815,8 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
     };
     const bool bCommittedPass = StraightPassAssist.IsActive();
     const latebrake::RivalPassOutput ProposedPass = !bAllowOpponentTactics || RearCourtesy.OwnsLane()
-        || (!bCommittedPass && !Observation.Advanced && bPreviousObstruction)
+        || (!bCommittedPass && !Observation.Advanced &&
+            (bPreviousObstruction || RecoveryCorridorHandoff.OwnsPlacement()))
         ? latebrake::RivalPassOutput{Command, false, 0.0}
         : StraightPassAssist.Apply(Command, PassSample);
     const latebrake::RivalPassIntentDecision Intent =
@@ -916,12 +929,29 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         PlayerRoad.Live && PlayerRoad.QualifiedProbes >= 2 &&
         PassSample.Paved && Player->GetSurfaceTraction().HasValidSample() &&
         !Player->GetSurfaceTraction().IsOffPavement();
-    const latebrake::PilotCommand FollowingCommand =
+    const latebrake::PilotCommand JunctionPaced =
         JunctionConflictPace.Apply(ObstructionPaced, {
             LocalTrafficSnapshot, ObservedPlayerPlacement, bJunctionPairQualified,
             bCourtesyPriorityBlocked || RearCourtesy.OwnsLane() ||
                 Observation.Advanced
         }).Command;
+    // The successful recovery proof above may have required an avoidance
+    // offset. Don't steer immediately into the player that forced that
+    // offset. The current supported slab and both live motion samples
+    // independently qualify any bounded steer before final yaw safeguards.
+    const auto RecoveryCorridor = RecoveryCorridorHandoff.Apply(JunctionPaced, {
+        LocalTrafficSnapshot, static_cast<uint64>(GFrameCounter), GetTeleportRevision(),
+        ObservedPlayerPlacement, ReentrySupport.Live && ReentrySupport.QualifiedProbes >= 2 &&
+            PassSample.Paved,
+        bAllowOpponentTactics && bPlayerReady && Player->IsLocallyControlled(),
+        bCourtesyPriorityBlocked || RearCourtesy.OwnsLane() || Observation.Advanced
+    });
+    const auto FollowingCommand = RecoveryCorridor.Command;
+    if (RecoveryCorridor.Phase == latebrake::RecoveryCorridorPhase::WaitingForClearance ||
+        RecoveryCorridor.Phase == latebrake::RecoveryCorridorPhase::Reacquiring)
+    {
+        ClearAutonomousAxisSmoothing();
+    }
     if (Courtesy.Phase == latebrake::RivalRearCourtesyPhase::WaitingForClearance &&
         FollowingCommand.Brake && !RoadEdge.Command.Brake && !bCourtesyPriorityBlocked)
     {
@@ -977,6 +1007,8 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         bCourtesyPriorityBlocked || RearCourtesy.OwnsLane() ||
             bPreviousObstruction || Landing.PositiveThrottleMemoryCeiling < 1.0
     });
+    CapAutonomousForwardThrottleHistory(
+        static_cast<float>(RecoveryCorridor.PositiveThrottleCeiling));
     CapAutonomousForwardThrottleHistory(
         static_cast<float>(GridLaunch.PositiveThrottleCeiling));
     CapAutonomousForwardThrottleHistory(

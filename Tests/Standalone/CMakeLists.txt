@@ -3201,3 +3201,14 @@ target_sources(latebrake_research_SimulationYawSaturation PRIVATE
 add_latebrake_portable_research_test(RivalGridLaunchExposure)
 target_sources(latebrake_research_RivalGridLaunchExposure PRIVATE
     ../../Source/Latebrake/Private/AI/RivalGridLaunchExposure.cpp)
+
+add_latebrake_portable_research_test(SimulationPowerReapplication)
+target_sources(latebrake_research_SimulationPowerReapplication PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationPowerReapplication.cpp
+    ../../Source/Latebrake/Private/Vehicles/SimulationDriveDelivery.cpp
+)
+
+# Compile the verified post-placement alternate corridor strategy.
+add_latebrake_portable_research_test(RivalRecoveryCorridorHandoff)
+target_sources(latebrake_research_RivalRecoveryCorridorHandoff PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalRecoveryCorridorHandoff.cpp)

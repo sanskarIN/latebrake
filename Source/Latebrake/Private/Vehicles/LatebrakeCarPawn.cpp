@@ -588,6 +588,7 @@ void ALatebrakeCarPawn::ClearDriverInputs()
     TireThermal.Suspend();
     SimulationSurface.Suspend();
     SimulationDrive.Suspend();
+    PowerReapplication.Suspend();
     LaunchAdmission.Suspend();
     DirectionChange.Suspend();
     SpeedAuthority.Suspend();
@@ -809,6 +810,7 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
         SimulationAxleLoad.Suspend();
         SimulationBrakes.Suspend();
         SimulationDrive.Suspend();
+        PowerReapplication.Suspend();
         LaunchAdmission.Suspend();
         DirectionChange.Suspend();
         SpeedAuthority.Suspend();
@@ -1589,6 +1591,7 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
     {
         SpeedAuthority.Suspend();
     }
+    bool bObservedRollingPower = false;
     if (GroundContact.HasDriveContact &&
         !bEffectiveBraking &&
         (bUseSimulationDrive
@@ -1623,7 +1626,7 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
                         SimulationTires.RearGripRelativeCeiling,
                         ThermalTires.RearGripRelativeCeiling))
                 : ContactAndLoadCeiling;
-            const auto Cap = latebrake::CalculateTractionLimitedPropulsion({
+            auto Cap = latebrake::CalculateTractionLimitedPropulsion({
                 static_cast<double>(DeltaSeconds), static_cast<double>(Mass),
                 totalRequest, LateralForce.RightForce * ContactTractionScale,
                 grip, GroundContact.ContactTractionScale, RearTractionCeiling, false});
@@ -1631,6 +1634,26 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
             {
                 NeutralizeMotionWhenDrivingBlocked();
                 return;
+            }
+            if (bUseSimulationDrive)
+            {
+                // Moderate only recovery of the existing final common force
+                // envelope; all driver/gear/clutch/boost decisions ran first.
+                const auto Recovery = PowerReapplication.Advance({
+                    GroundSample, GetTeleportRevision(), LongitudinalSpeed, Mass,
+                    TransmissionFrame.Gear, TransmissionFrame.Shifting, totalRequest, Cap});
+                bObservedRollingPower = true;
+                // A contradictory supplemental receipt may withdraw motor
+                // force, not clear real movement or veto the brake/yaw path.
+                if (Recovery.Cap.Valid)
+                {
+                    Cap = Recovery.Cap;
+                }
+                else
+                {
+                    Cap.ForwardForce = 0.0;
+                    Cap.ForceScale = 0.0;
+                }
             }
             // The same factor applies to base, nitro and draft force.
             // Do not apply the estimated rear scale a second time.
@@ -1678,6 +1701,12 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
             ContactTractionScale);
     }
 
+    if (!bObservedRollingPower)
+    {
+        // No propulsion branch, so no current capacity interval can
+        // bridge braking, launch/impact interlocks, or lost contact.
+        PowerReapplication.Suspend();
+    }
     if (SpeedLimitPlan.Phase == latebrake::SimulationSpeedPhase::SoftLimiting)
     {
         Chassis->AddForce(FVector(SpeedLimitPlan.ForceX, SpeedLimitPlan.ForceY, 0.0));
@@ -2807,6 +2836,7 @@ void ALatebrakeCarPawn::SelectArcade()
         SimulationAxleLoad.Suspend();
         SimulationBrakes.Suspend();
         SimulationDrive.Suspend();
+        PowerReapplication.Suspend();
         LaunchAdmission.Suspend();
         ImpactRecovery.Suspend();
         DirectionChange.Suspend();
@@ -2830,6 +2860,7 @@ void ALatebrakeCarPawn::SelectSimulation()
         SimulationAxleLoad.Suspend();
         SimulationBrakes.Suspend();
         SimulationDrive.Suspend();
+        PowerReapplication.Suspend();
         LaunchAdmission.Suspend();
         ImpactRecovery.Suspend();
         DirectionChange.Suspend();
