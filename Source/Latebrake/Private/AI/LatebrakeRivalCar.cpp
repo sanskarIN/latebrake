@@ -59,6 +59,7 @@ void ALatebrakeRivalCar::ApplyDriverHandlingTransition(
     ResetOpponentTrafficMemory();
     OpponentEpoch.Reset();
     RoadEdgeReentry.Reset();
+    RearCourtesy.Reset();
     VerifiedTurnHandoff.Reset();
     GateReapproach.Reset();
     RoutePacePreview.Reset();
@@ -79,6 +80,7 @@ void ALatebrakeRivalCar::ResetPilot()
     FinishClearance.Reset();
     VerifiedTurnHandoff.Reset();
     RoadEdgeReentry.Reset();
+    RearCourtesy.Reset();
     RejoinPace.Reset();
     RivalGateTrace.Reset();
     GateReapproach.Reset();
@@ -111,6 +113,7 @@ void ALatebrakeRivalCar::ConfigurePilot(int32 CheckpointCount, int32 RequiredLap
     FinishClearance.Reset();
     VerifiedTurnHandoff.Reset();
     RoadEdgeReentry.Reset();
+    RearCourtesy.Reset();
     RejoinPace.Reset();
     RivalGateTrace.Reset();
     GateReapproach.Reset();
@@ -206,6 +209,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         FinishClearance.Reset();
         VerifiedTurnHandoff.Reset();
         RoadEdgeReentry.Reset();
+        RearCourtesy.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -239,6 +243,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         FinishClearance.Reset();
         VerifiedTurnHandoff.Reset();
         RoadEdgeReentry.Reset();
+        RearCourtesy.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -273,6 +278,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         FinishClearance.Reset();
         VerifiedTurnHandoff.Reset();
         RoadEdgeReentry.Reset();
+        RearCourtesy.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -315,6 +321,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         FinishClearance.Reset();
         VerifiedTurnHandoff.Reset();
         RoadEdgeReentry.Reset();
+        RearCourtesy.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -388,6 +395,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
     // An unavailable player also makes an automatic rejoin unqualified.
     const bool bStallEvidenceBlockedByTraffic =
         bNewHandlingMode || !bPlayerReady || FollowingBrakeHold.GetRemainingSeconds() > 0.0 ||
+        RearCourtesy.OwnsLane() ||
         !TrafficEpoch.AllowOptionalTraffic;
     const bool bSimulationRecovery =
         GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired;
@@ -437,6 +445,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
     {
         VerifiedTurnHandoff.Reset();
         RoadEdgeReentry.Reset();
+        RearCourtesy.Reset();
         RivalGateTrace.Reset();
         GateReapproach.Reset();
         BendLineStrategy.Reset();
@@ -479,6 +488,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
     {
         VerifiedTurnHandoff.Reset();
         RoadEdgeReentry.Reset();
+        RearCourtesy.Reset();
         RejoinPace.Reset();
         RivalGateTrace.Reset();
         GateReapproach.Reset();
@@ -740,7 +750,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         false
     };
     const bool bCommittedPass = StraightPassAssist.IsActive();
-    const latebrake::RivalPassOutput ProposedPass = !bAllowOpponentTactics
+    const latebrake::RivalPassOutput ProposedPass = !bAllowOpponentTactics || RearCourtesy.OwnsLane()
         ? latebrake::RivalPassOutput{Command, false, 0.0}
         : StraightPassAssist.Apply(Command, PassSample);
     const latebrake::RivalPassIntentDecision Intent =
@@ -806,12 +816,36 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
     // qualify a shallow authored-shoulder return. Existing traffic brake
     // and passing authority take priority; yaw and spin remain downstream.
     const auto ReentrySupport = GetGroundContactReadout();
-    const latebrake::PilotCommand FollowingCommand = RoadEdgeReentry.Apply(
+    const auto RoadEdge = RoadEdgeReentry.Apply(
         PassResolution.Command,
         {LocalTrafficSnapshot, ReentrySupport.QualifiedProbes, ReentrySupport.Live,
          GetSurfaceTraction().HasValidSample(), GetSurfaceTraction().IsOffPavement(),
          bAllowOpponentTactics && !PassResolution.AbortPassing}
-    ).Command;
+    );
+    // Rear courtesy never initiates a rival pass. Earlier physical brakes
+    // and active tactical owners keep priority, including shoulder return.
+    // Only measured traffic about a real local player could justify it.
+    const bool bCourtesyPriorityBlocked = Reapproach.Reapproaching ||
+        TurnHandoff.OwnsTransition() || Passing.Passing || bCommittedPass ||
+        PassResolution.AbortPassing ||
+        RoadEdge.Status == latebrake::RoadEdgeReentryStatus::Reentering ||
+        RoadEdge.Status == latebrake::RoadEdgeReentryStatus::Settling ||
+        RoadEdge.Status == latebrake::RoadEdgeReentryStatus::TrafficBlocked ||
+        GetSurfaceTraction().IsOffPavement();
+    const auto Courtesy = RearCourtesy.Apply(RoadEdge.Command, {
+        PassSample, ObservedPlayerActor, ObservedPlayerPlacement, LeaderYaw,
+        bSimulationTraffic, ReentrySupport.Live && ReentrySupport.QualifiedProbes >= 2,
+        bAllowOpponentTactics && bPlayerReady && Player->IsLocallyControlled(),
+        bCourtesyPriorityBlocked
+    });
+    const latebrake::PilotCommand FollowingCommand = Courtesy.Command;
+    if (Courtesy.Phase == latebrake::RivalRearCourtesyPhase::WaitingForClearance &&
+        FollowingCommand.Brake && !RoadEdge.Command.Brake && !bCourtesyPriorityBlocked)
+    {
+        // Do not keep applying residual steering into the adjacent player
+        // when the measured merge is no longer clear.
+        ClearAutonomousAxisSmoothing();
+    }
 
     // Read real Chaos angular velocity AFTER all route, corner, road,
     // collision and traffic decisions. Reduce same-direction steering

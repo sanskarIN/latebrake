@@ -3166,3 +3166,8 @@ target_sources(latebrake_research_RivalFinishClearance PRIVATE
 add_latebrake_portable_research_test(RivalHandlingBridge)
 target_sources(latebrake_research_RivalHandlingBridge PRIVATE
     ../../Source/Latebrake/Private/AI/RivalHandlingBridge.cpp)
+
+# Exercise the actual single-rival measured rear courtesy provider.
+add_latebrake_portable_research_test(RivalRearCourtesy)
+target_sources(latebrake_research_RivalRearCourtesy PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalRearCourtesy.cpp)
