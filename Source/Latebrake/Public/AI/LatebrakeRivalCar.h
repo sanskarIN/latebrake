@@ -18,6 +18,7 @@
 #include "AI/RivalRearCourtesy.h"
 #include "AI/RivalObstructionHistory.h"
 #include "AI/RivalJunctionConflictPace.h"
+#include "AI/RivalLandingHandback.h"
 #include "Racing/CheckpointMotionTrace.h"
 #include "AI/RivalFollowingBrakeHold.h"
 #include "AI/RivalGripPace.h"
@@ -81,6 +82,7 @@ private:
     latebrake::RivalRearCourtesy RearCourtesy;
     latebrake::RivalObstructionHistory ObstructionHistory;
     latebrake::RivalJunctionConflictPace JunctionConflictPace;
+    latebrake::RivalLandingHandback LandingHandback;
     uint64 OpponentEpochSequence = 0;
     uint64 HeadwayObservationSequence = 0;
     latebrake::CheckpointMotionTrace RivalGateTrace;

@@ -14,7 +14,7 @@ class SimulationTireThermalBindingTests(unittest.TestCase):
         pawn = read("Source/Latebrake/Private/Vehicles/LatebrakeCarPawn.cpp")
         tick = pawn.split("void ALatebrakeCarPawn::Tick(", 1)[1].split(
             "void ALatebrakeCarPawn::ApplySignalLights(", 1)[0]
-        order = ("SimulationSurface.Advance(", "GetPhysicsAngularVelocityInRadians()",
+        order = ("GetPhysicsAngularVelocityInRadians()", "SimulationSurface.Advance(",
                  "TireThermal.Advance(", "CalculateGripLimitedBraking(",
                  "CalculateLateralGripForce(", "CalculateTractionLimitedPropulsion(")
         self.assertEqual([tick.index(x) for x in order], sorted(tick.index(x) for x in order))

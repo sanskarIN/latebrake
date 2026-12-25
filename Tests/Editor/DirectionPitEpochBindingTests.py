@@ -12,9 +12,11 @@ def read(path):
 class DirectionPitEpochBindingTests(unittest.TestCase):
     def test_opponent_reacquisition_gates_optional_pit_not_emergency_yield(self):
         rival = read("Source/Latebrake/Private/AI/LatebrakeRivalCar.cpp")
-        lane = rival.split("const auto TrafficEpoch = OpponentEpoch.Observe(", 1)[1]
+        lane = rival.split("const uint64 ObservedPlayerPlacement =", 1)[1]
         tokens = (
             "Player->GetTeleportRevision()",
+            "const auto TrafficEpoch = OpponentEpoch.Observe({",
+            "ObservedPlayerActor, ObservedPlayerPlacement,",
             "if (TrafficEpoch.ResetTrafficMemory)",
             "ResetOpponentTrafficMemory();",
             "!Reapproach.Reapproaching && TrafficEpoch.AllowOptionalTraffic",
@@ -37,8 +39,8 @@ class DirectionPitEpochBindingTests(unittest.TestCase):
         tokens = (
             "DirectionPlan = DirectionChange.Advance(",
             "DirectionPlan.Brake.WholeBodyBudgetDeceleration",
-            "DirectionPlan.AllowsPropulsion() && ImpactDrive.AllowsPropulsion\n                ? static_cast<double>(EffectiveThrottle) : 0.0",
-            "? DirectionPlan.AllowsPropulsion() && ImpactDrive.AllowsPropulsion &&\n                SpeedLimitPlan.Valid &&",
+            "DirectionPlan.AllowsPropulsion() && ImpactDrive.AllowsPropulsion &&\n                LaunchFrame.AllowsPropulsion ? static_cast<double>(EffectiveThrottle) : 0.0",
+            "? DirectionPlan.AllowsPropulsion() && ImpactDrive.AllowsPropulsion &&\n                LaunchFrame.AllowsPropulsion && SpeedLimitPlan.Valid &&",
             "Chassis->AddForce(Forward * static_cast<float>(DirectionPlan.Brake.ForwardForce));",
         )
         indices = [tick.index(token) for token in tokens]

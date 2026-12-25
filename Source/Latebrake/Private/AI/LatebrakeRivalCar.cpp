@@ -13,6 +13,7 @@
 #include "AI/SingleRivalRecoverySelection.h"
 #include "Track/CircuitLayout.h"
 #include "Components/StaticMeshComponent.h"
+#include "CoreGlobals.h"
 #include "Engine/World.h"
 #include "Game/LatebrakeRaceGameMode.h"
 #include "Kismet/GameplayStatics.h"
@@ -62,6 +63,7 @@ void ALatebrakeRivalCar::ApplyDriverHandlingTransition(
     RearCourtesy.Reset();
     ObstructionHistory.Reset();
     JunctionConflictPace.Reset();
+    LandingHandback.Reset();
     VerifiedTurnHandoff.Reset();
     GateReapproach.Reset();
     RoutePacePreview.Reset();
@@ -85,6 +87,7 @@ void ALatebrakeRivalCar::ResetPilot()
     RearCourtesy.Reset();
     ObstructionHistory.Reset();
     JunctionConflictPace.Reset();
+    LandingHandback.Reset();
     RejoinPace.Reset();
     RivalGateTrace.Reset();
     GateReapproach.Reset();
@@ -120,6 +123,7 @@ void ALatebrakeRivalCar::ConfigurePilot(int32 CheckpointCount, int32 RequiredLap
     RearCourtesy.Reset();
     ObstructionHistory.Reset();
     JunctionConflictPace.Reset();
+    LandingHandback.Reset();
     RejoinPace.Reset();
     RivalGateTrace.Reset();
     GateReapproach.Reset();
@@ -218,6 +222,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         RearCourtesy.Reset();
         ObstructionHistory.Reset();
         JunctionConflictPace.Reset();
+        LandingHandback.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -254,6 +259,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         RearCourtesy.Reset();
         ObstructionHistory.Reset();
         JunctionConflictPace.Reset();
+        LandingHandback.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -291,6 +297,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         RearCourtesy.Reset();
         ObstructionHistory.Reset();
         JunctionConflictPace.Reset();
+        LandingHandback.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -336,6 +343,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         RearCourtesy.Reset();
         ObstructionHistory.Reset();
         JunctionConflictPace.Reset();
+        LandingHandback.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -465,6 +473,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         RearCourtesy.Reset();
         ObstructionHistory.Reset();
         JunctionConflictPace.Reset();
+        LandingHandback.Reset();
         RivalGateTrace.Reset();
         GateReapproach.Reset();
         BendLineStrategy.Reset();
@@ -510,6 +519,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         RearCourtesy.Reset();
         ObstructionHistory.Reset();
         JunctionConflictPace.Reset();
+        LandingHandback.Reset();
         RejoinPace.Reset();
         RivalGateTrace.Reset();
         GateReapproach.Reset();
@@ -922,9 +932,22 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
                 Velocity, GetActorRightVector())),
             static_cast<double>(ActualAngularVelocity.Z), true
         });
-    const latebrake::PilotCommand SafeSpinCommand = RejoinPace.Apply(
+    const latebrake::PilotCommand PostRejoinCommand = RejoinPace.Apply(
         SpinLimitedCommand, static_cast<double>(DeltaSeconds),
         GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired);
+    // ReentrySupport is the prior accepted base physics frame's contact.
+    // Position/Velocity are current Chaos observations. Constrain both
+    // command and positive smoothing before base Tick refreshes the probes,
+    // including the tick where the tires first physically regain contact.
+    const auto Landing = LandingHandback.Apply(PostRejoinCommand, {
+        static_cast<uint64>(GFrameCounter), GetTeleportRevision(),
+        static_cast<double>(DeltaSeconds), Position.Z, Velocity.Z,
+        ReentrySupport.QualifiedProbes, ReentrySupport.DriveTractionPercent,
+        bSimulationTraffic, IsRacePhysicsReady(), ReentrySupport.Live
+    });
+    CapAutonomousForwardThrottleHistory(
+        static_cast<float>(Landing.PositiveThrottleMemoryCeiling));
+    const auto SafeSpinCommand = Landing.Command;
     SetAutonomousControls(static_cast<float>(SafeSpinCommand.Throttle),
                           static_cast<float>(SafeSpinCommand.Steering),
                           SafeSpinCommand.Brake);

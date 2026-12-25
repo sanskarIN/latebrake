@@ -53,8 +53,10 @@ class HumanSpinTractionBindingTests(unittest.TestCase):
             "void ALatebrakeCarPawn::ApplySignalLights(", 1)[0]
         self.assertEqual(
             tick.count("Chassis->AddForce(Forward * DriveForce * EffectiveThrottle *"),
-            3,
+            2,
         )
+        self.assertIn("const FVector BaseMotorForce = Forward * DriveForce * EffectiveThrottle *", tick)
+        self.assertEqual(tick.count("Chassis->AddForce(BaseMotorForce);"), 1)
         self.assertIn("NitroBoost.Step(", tick)
         self.assertIn("SlipstreamBoost.Observe({", tick)
         self.assertIn("CombinedBoost.NitroExtra", tick)
