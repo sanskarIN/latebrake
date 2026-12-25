@@ -337,8 +337,8 @@ int main()
         const double forward = (i % 2 ? -1.0 : 1.0) * (550.0 + 10.0*i);
         const double slip = -550.0 + (i % 111)*10.0;
         const double grip = .7 + (i % 6)*.07;
-        const double braking = (i % 15)*65.0;
-        const auto frame = request(dt, forward, slip, grip, braking);
+        const double frameBrake = (i % 15)*65.0;
+        const auto frame = request(dt, forward, slip, grip, frameBrake);
         const auto out = response.Observe(frame);
         Require(out.Valid && std::isfinite(out.RightForce),
                 "variable trajectory remains finite and admitted");

@@ -280,13 +280,13 @@ int main()
     ArcadeSurfaceTraction surfaces;
     for (unsigned i = 0; i < 120000; ++i)
     {
-        const double dt = 1.0 / (i % 3 == 0 ? 30.0 : i % 3 == 1 ? 60.0 : 120.0);
+        const double frameSeconds = 1.0 / (i % 3 == 0 ? 30.0 : i % 3 == 1 ? 60.0 : 120.0);
         const double mass = 100.0 + static_cast<double>(i % 14901);
         SuspensionFrame spring;
-        spring.DeltaSeconds = dt; spring.MassKg = mass; spring.PhysicsReady = true;
+        spring.DeltaSeconds = frameSeconds; spring.MassKg = mass; spring.PhysicsReady = true;
         spring.ChassisUpZ = i % 29 == 0 ? -1.0 : 1.0;
         ChassisGroundContactSample coarse;
-        coarse.DeltaSeconds = dt; coarse.PhysicsReady = true;
+        coarse.DeltaSeconds = frameSeconds; coarse.PhysicsReady = true;
         const unsigned mask = (i / 11) % 16;
         for (unsigned c = 0; c < 4; ++c)
         {
@@ -298,9 +298,9 @@ int main()
         const auto springs = CalculateSprungChassis(spring);
         const auto ground = ConstrainGroundContactToSuspension(
             EvaluateChassisGroundContact(coarse), springs);
-        const auto attached = adhesion.Advance(dt, ground,
+        const auto attached = adhesion.Advance(frameSeconds, ground,
             CalculateAxleTractionBudget(ground, springs));
-        const auto road = surfaces.Observe({dt, i % 80 < 40 ? EastX : 0.0, 0.0, true});
+        const auto road = surfaces.Observe({frameSeconds, i % 80 < 40 ? EastX : 0.0, 0.0, true});
         Require(springs.Valid && ground.Valid && attached.Valid && road.Valid,
             "actual spring/contact/axle/reattachment/surface chain accepts fixtures");
         const bool arcade = i % 5 != 0;
@@ -310,7 +310,7 @@ int main()
         const double grip = (0.5 + static_cast<double>(i % 151) / 100.0) *
             road.LateralGripMultiplier;
         const auto lateralForce = CalculateLateralGripForce({
-            dt, lateral, mass, 8.5, grip, 0.0, arcade, false});
+            frameSeconds, lateral, mass, 8.5, grip, 0.0, arcade, false});
         const auto allocation = AllocateArcadeBoost(i % 3 == 0 ? 1.38 : 1.0,
             static_cast<double>(i % 61) / 1000.0, i % 3 == 0);
         const double axle = attached.Axles.RearDriveReady
@@ -318,7 +318,7 @@ int main()
         const float axleGear = static_cast<float>(
             GearAwareMotorPowerFactor(command, forward, 6500.0, arcade) * axle);
         const double base = 1500000.0 * command * road.MotorMultiplier;
-        s = {dt, mass, base * axleGear * (1.0 + allocation.TotalExtra()),
+        s = {frameSeconds, mass, base * axleGear * (1.0 + allocation.TotalExtra()),
             lateralForce.RightForce * attached.Ground.ContactTractionScale,
             grip, attached.Ground.ContactTractionScale, axle, arcade};
         out = CalculateTractionLimitedPropulsion(s);
