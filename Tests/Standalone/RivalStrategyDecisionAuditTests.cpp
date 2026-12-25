@@ -28,7 +28,7 @@ RivalDecisionAuditFrame Controlled(std::uint64_t frame, int gate = 1)
     sample.WorldFrame = frame;
     sample.NextGate = gate;
     sample.Requested.fill({1.0, 0.0, false, false});
-    sample.WithheldMask = RivalAuditBit(RivalAuditWithheld::EarlierBrake);
+    sample.WithheldMask = RivalAuditBit(RivalAuditWithheld::UpstreamBrake);
     for (unsigned i = Stage(RivalAuditStage::Headway); i < RivalAuditStageCount; ++i)
         sample.Requested[i].Throttle = 0.20;
     for (unsigned i = Stage(RivalAuditStage::PassResolution); i < RivalAuditStageCount; ++i)

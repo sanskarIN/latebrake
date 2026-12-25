@@ -24,6 +24,7 @@
 #include "AI/RivalOncomingYield.h"
 #include "AI/RivalObservedSectorPace.h"
 #include "AI/RivalLeaderBrakeWave.h"
+#include "AI/RivalPitBerthPassReservation.h"
 #if !UE_BUILD_SHIPPING
 #include "AI/RivalStrategyDecisionAudit.h"
 #endif
@@ -96,6 +97,7 @@ private:
     latebrake::RivalOncomingYield OncomingYield;
     latebrake::RivalObservedSectorPace ObservedSectorPace;
     latebrake::RivalLeaderBrakeWave LeaderBrakeWave;
+    latebrake::RivalPitBerthPassReservation PitBerthPassReservation;
 #if !UE_BUILD_SHIPPING
     latebrake::RivalStrategyDecisionAudit StrategyDecisionAudit;
 #endif

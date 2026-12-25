@@ -9,7 +9,7 @@ namespace latebrake
 {
 enum class RivalAuditStage : std::uint8_t
 {
-    Route, RoutePace, Pass, Headway, Pit, TrafficEmergency, BrakeHold,
+    Route, RoutePace, PassProposal, PitBerth, Pass, Headway, Pit, TrafficEmergency, BrakeHold,
     PassResolution, RoadEdge, RearCourtesy, Obstruction, Junction, RecoveryCorridor,
     Oncoming, LeaderBrakeWave, Yaw, Spin, Rejoin, Landing, Grid, ObservedSector, Count
 };
@@ -17,7 +17,7 @@ enum class RivalAuditStage : std::uint8_t
 enum class RivalAuditWithheld : std::uint8_t
 {
     Legacy, PlayerMissing, PlayerEpochUnavailable, SurfaceUnqualified,
-    UpstreamBrake, RouteRecoveryPriority, ProjectedLaneBlocked, NoOptionalChange, Count
+    UpstreamBrake, RouteRecoveryPriority, ProjectedLaneBlocked, PitBerthReserved, NoOptionalChange, Count
 };
 
 inline constexpr auto RivalAuditStageCount = static_cast<unsigned>(RivalAuditStage::Count);
