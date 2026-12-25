@@ -584,6 +584,7 @@ void ALatebrakeCarPawn::ClearDriverInputs()
 {
     BrakeGradeController.Suspend();
     SteeringGripController.Suspend();
+    YawSaturation.Suspend();
     TireThermal.Suspend();
     SimulationSurface.Suspend();
     SimulationDrive.Suspend();
@@ -814,6 +815,7 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
         SimulationSurface.Suspend();
         TireThermal.Suspend();
         SteeringGripController.Suspend();
+        YawSaturation.Suspend();
         BrakeGradeController.Suspend();
         // A rejected physics frame must not leave last tick's full road
         // contact displayed after simulation stops or frame validity fails.
@@ -1354,10 +1356,22 @@ void ALatebrakeCarPawn::Tick(float DeltaSeconds)
         // Malformed supplementary evidence removes only extra yaw
         // authority, not braking, real contact, or base Chaos damping.
         SteeringBudgetFactor = SteeringBudget.Valid ? SteeringBudget.MeanAuthority : 0.0;
+        // Limit only existing steering torque that adds to current yaw
+        // while real lateral correction is saturated. It cannot overwrite
+        // actual force, corrective yaw, or the already reserved brake grip.
+        const auto YawTrim = YawSaturation.Advance({
+            GroundSample, GetTeleportRevision(), LongitudinalSpeed, LateralSpeed,
+            AngularVelocity.Z, Mass, PlannedYaw.TargetYawRadiansPerSecond,
+            PlannedYaw.TorqueZ, SteadyLateralForce.AvailableLateralDeceleration,
+            LateralForce.RightForce, SteadyLateralForce.GripLimited,
+            SteeringBudget.Valid && SteeringBudget.MeanAuthority > 0.0,
+            bEffectiveBraking || DirectionPlan.Brake.OpposingThrottle});
+        SteeringBudgetFactor *= YawTrim.YawDriveScale;
     }
     else
     {
         SteeringGripController.Suspend();
+        YawSaturation.Suspend();
     }
     const float EffectiveThrottle = static_cast<float>(
         latebrake::ModerateHumanSpinThrottle(
@@ -2800,6 +2814,7 @@ void ALatebrakeCarPawn::SelectArcade()
         SimulationSurface.Suspend();
         TireThermal.Suspend();
         SteeringGripController.Suspend();
+        YawSaturation.Suspend();
         BrakeGradeController.Suspend();
         SimulationPit.Suspend();
         PitService.Suspend();
@@ -2822,6 +2837,7 @@ void ALatebrakeCarPawn::SelectSimulation()
         SimulationSurface.Suspend();
         TireThermal.Suspend();
         SteeringGripController.Suspend();
+        YawSaturation.Suspend();
         BrakeGradeController.Suspend();
         SimulationPit.Suspend();
         PitService.Suspend();

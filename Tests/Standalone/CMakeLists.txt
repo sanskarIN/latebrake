@@ -3191,3 +3191,13 @@ target_sources(latebrake_research_RivalJunctionConflictPace PRIVATE
 add_latebrake_portable_research_test(RivalLandingHandback)
 target_sources(latebrake_research_RivalLandingHandback PRIVATE
     ../../Source/Latebrake/Private/AI/RivalLandingHandback.cpp)
+
+add_latebrake_portable_research_test(SimulationYawSaturation)
+target_sources(latebrake_research_SimulationYawSaturation PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationYawSaturation.cpp
+)
+
+# Compile grid launch metering against the actual two marked starter slots.
+add_latebrake_portable_research_test(RivalGridLaunchExposure)
+target_sources(latebrake_research_RivalGridLaunchExposure PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalGridLaunchExposure.cpp)

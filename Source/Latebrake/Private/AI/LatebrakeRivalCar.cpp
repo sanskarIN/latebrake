@@ -64,6 +64,7 @@ void ALatebrakeRivalCar::ApplyDriverHandlingTransition(
     ObstructionHistory.Reset();
     JunctionConflictPace.Reset();
     LandingHandback.Reset();
+    GridLaunchExposure.Reset();
     VerifiedTurnHandoff.Reset();
     GateReapproach.Reset();
     RoutePacePreview.Reset();
@@ -88,6 +89,7 @@ void ALatebrakeRivalCar::ResetPilot()
     ObstructionHistory.Reset();
     JunctionConflictPace.Reset();
     LandingHandback.Reset();
+    GridLaunchExposure.Reset();
     RejoinPace.Reset();
     RivalGateTrace.Reset();
     GateReapproach.Reset();
@@ -124,6 +126,7 @@ void ALatebrakeRivalCar::ConfigurePilot(int32 CheckpointCount, int32 RequiredLap
     ObstructionHistory.Reset();
     JunctionConflictPace.Reset();
     LandingHandback.Reset();
+    GridLaunchExposure.Reset();
     RejoinPace.Reset();
     RivalGateTrace.Reset();
     GateReapproach.Reset();
@@ -154,6 +157,18 @@ void ALatebrakeRivalCar::ApplyFinishClearance(float DeltaSeconds, bool bRaceStil
     }
     const auto* Player = Cast<ALatebrakeCarPawn>(UGameplayStatics::GetPlayerPawn(this, 0));
     const bool bMeasuredPlayer = IsValid(Player) && Player->IsRacePhysicsReady();
+    // The finished-route tick never reaches the normal handling bridge.
+    // Honor an explicit choice from the same qualified local driver here
+    // too: a completed route may brake, but cannot start a new rollout.
+    if (bMeasuredPlayer && Player != this && Player->IsLocallyControlled() &&
+        Player->GetHandlingMode() == ELatebrakeHandlingMode::Arcade &&
+        GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired)
+    {
+        ApplyDriverHandlingTransition(latebrake::RivalHandlingTransition::ReturnToArcade);
+        FinishClearance.Reset();
+        SetAutonomousControls(0.f, 0.f, true);
+        return;
+    }
     const FVector Position = GetActorLocation();
     const FVector Velocity = GetVelocity();
     const FVector OtherPosition = bMeasuredPlayer
@@ -223,6 +238,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         ObstructionHistory.Reset();
         JunctionConflictPace.Reset();
         LandingHandback.Reset();
+        GridLaunchExposure.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -260,6 +276,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         ObstructionHistory.Reset();
         JunctionConflictPace.Reset();
         LandingHandback.Reset();
+        GridLaunchExposure.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -298,6 +315,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         ObstructionHistory.Reset();
         JunctionConflictPace.Reset();
         LandingHandback.Reset();
+        GridLaunchExposure.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -344,6 +362,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         ObstructionHistory.Reset();
         JunctionConflictPace.Reset();
         LandingHandback.Reset();
+        GridLaunchExposure.Reset();
         OpponentEpoch.Reset();
         RejoinPace.Suspend();
         RivalGateTrace.Reset();
@@ -474,6 +493,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         ObstructionHistory.Reset();
         JunctionConflictPace.Reset();
         LandingHandback.Reset();
+        GridLaunchExposure.Reset();
         RivalGateTrace.Reset();
         GateReapproach.Reset();
         BendLineStrategy.Reset();
@@ -520,6 +540,7 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         ObstructionHistory.Reset();
         JunctionConflictPace.Reset();
         LandingHandback.Reset();
+        GridLaunchExposure.Reset();
         RejoinPace.Reset();
         RivalGateTrace.Reset();
         GateReapproach.Reset();
@@ -945,9 +966,22 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
         ReentrySupport.QualifiedProbes, ReentrySupport.DriveTractionPercent,
         bSimulationTraffic, IsRacePhysicsReady(), ReentrySupport.Live
     });
+    // Only the real post-green clock and original two physical grid slots
+    // can authorize a launch advisory. No alternate start timer or car.
+    const auto GridLaunch = GridLaunchExposure.Apply(Landing.Command, {
+        LocalTrafficSnapshot, static_cast<uint64>(GFrameCounter),
+        CurrentSessionRevision, GetTeleportRevision(), ObservedPlayerPlacement,
+        Mode->GetRace().GetElapsedSeconds(), Mode->GetRaceStartPhase(),
+        bJunctionPairQualified,
+        Route.GetNextWaypoint() == 0 && Route.GetCompletedLaps() == 0 && !Observation.Advanced,
+        bCourtesyPriorityBlocked || RearCourtesy.OwnsLane() ||
+            bPreviousObstruction || Landing.PositiveThrottleMemoryCeiling < 1.0
+    });
+    CapAutonomousForwardThrottleHistory(
+        static_cast<float>(GridLaunch.PositiveThrottleCeiling));
     CapAutonomousForwardThrottleHistory(
         static_cast<float>(Landing.PositiveThrottleMemoryCeiling));
-    const auto SafeSpinCommand = Landing.Command;
+    const auto SafeSpinCommand = GridLaunch.Command;
     SetAutonomousControls(static_cast<float>(SafeSpinCommand.Throttle),
                           static_cast<float>(SafeSpinCommand.Steering),
                           SafeSpinCommand.Brake);

@@ -25,7 +25,7 @@ class RivalLandingHandbackBindingTests(unittest.TestCase):
             "Position.Z, Velocity.Z", "ReentrySupport.QualifiedProbes",
             "ReentrySupport.DriveTractionPercent",
             "CapAutonomousForwardThrottleHistory(",
-            "Landing.PositiveThrottleMemoryCeiling", "SafeSpinCommand = Landing.Command",
+            "static_cast<float>(Landing.PositiveThrottleMemoryCeiling)", "SafeSpinCommand = GridLaunch.Command",
             "SetAutonomousControls(", "Super::Tick(DeltaSeconds);",
         )
         positions = [final.index(a) for a in order]
