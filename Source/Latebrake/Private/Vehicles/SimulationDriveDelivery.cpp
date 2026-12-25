@@ -26,6 +26,8 @@ constexpr double RollingCouplingSeconds = 0.10;
 constexpr double ShiftRecouplingSeconds = 0.13;
 constexpr double ReleaseCouplingSeconds = 0.065;
 constexpr double RecoupledThreshold = 0.92;
+constexpr double ShiftIntervalEpsilon = 1.0e-9;
+constexpr double MaxBoundaryVerticalCmPerSecond = 105.0;
 
 } // namespace
 
@@ -54,6 +56,28 @@ DrivenChassisContact EvaluateDrivenChassisContact(
 
 namespace
 {
+bool ValidShiftReceipt(const AutomaticTransmissionState& selected, double dt) noexcept
+{
+    if (!selected.HasShiftInterval)
+        return selected.ShiftOpenSeconds == 0.0; // only older caller/fixture
+    return std::isfinite(selected.ShiftOpenSeconds) &&
+        selected.ShiftOpenSeconds >= 0.0 && selected.ShiftOpenSeconds <= dt &&
+        (!selected.Shifting || dt - selected.ShiftOpenSeconds <= ShiftIntervalEpsilon);
+}
+
+unsigned ObservedRearMask(const ChassisGroundContactSample& admitted) noexcept
+{
+    unsigned mask = 0;
+    for (unsigned i = 2; i < admitted.Probes.size(); ++i)
+    {
+        const auto& hit = admitted.Probes[i];
+        if (hit.Hit && hit.DistanceCm <= ChassisContactMaximumSupportedHeightCm &&
+            hit.GroundNormalZ >= ChassisContactMinimumGroundNormalZ)
+            mask |= 1u << i;
+    }
+    return mask;
+}
+
 bool ValidInput(const SimulationDriveSample& sample) noexcept
 {
     const auto& selected = sample.SelectedGear;
@@ -66,7 +90,9 @@ bool ValidInput(const SimulationDriveSample& sample) noexcept
         std::abs(sample.ForwardCmPerSecond) <= MaxForwardSpeedCmPerSecond &&
         std::isfinite(sample.EffectiveThrottle) &&
         std::abs(sample.EffectiveThrottle) <= 1.0 &&
-        selected.Valid && recognized && selected.EstimatedRpm >= 750 &&
+        selected.Valid && recognized &&
+        ValidShiftReceipt(selected, sample.Contact.DeltaSeconds) &&
+        selected.EstimatedRpm >= 750 &&
         selected.EstimatedRpm <= MaximumModeledRpm &&
         std::isfinite(selected.PropulsionFactor) &&
         selected.PropulsionFactor >= 0.0 && selected.PropulsionFactor <= 1.0;
@@ -148,6 +174,8 @@ double CurveOutput(double rpm) noexcept
 void SimulationDriveDelivery::Reset() noexcept
 {
     PreviousGear = 0;
+    PreviousRearMask = 0;
+    PreviousPoweredShiftWitness = false;
     Coupling = 0.0;
     ModeledRpm = IdleRpm;
     IsRecoupling = false;
@@ -181,6 +209,15 @@ SimulationDriveOutput SimulationDriveDelivery::Advance(
     const double roadSpeed = std::abs(sample.ForwardCmPerSecond);
     const double gearedRpm = std::clamp(static_cast<double>(current.EstimatedRpm),
         IdleRpm, MaximumModeledRpm);
+    const unsigned rearMask = ObservedRearMask(sample.Contact);
+    const bool quietContact = std::abs(sample.Contact.ChassisVerticalSpeedCmPerSecond) <=
+        MaxBoundaryVerticalCmPerSecond;
+    const bool witnessedOpen = Last.Valid && Last.Phase == SimulationDrivePhase::ShiftOpen &&
+        PreviousPoweredShiftWitness && PreviousGear == current.Gear &&
+        rearMask != 0 && PreviousRearMask == rearMask && quietContact;
+    const double leadingOpen = current.HasShiftInterval ? current.ShiftOpenSeconds : 0.0;
+    double engineInterval = elapsed;
+
     // This is an observed transition, never an independent gear selector.
     // Even if the shift flag was not visible on the sampling cadence, a
     // change in the upstream gear prevents reuse of a closed clutch.
@@ -190,6 +227,7 @@ SimulationDriveOutput SimulationDriveDelivery::Advance(
         IsRecoupling = true;
     }
     PreviousGear = current.Gear;
+    PreviousRearMask = rearMask;
 
     SimulationDriveOutput next;
     next.Valid = true;
@@ -216,13 +254,16 @@ SimulationDriveOutput SimulationDriveDelivery::Advance(
         Coupling = 0.0;
         rpmTarget = gearedRpm;
     }
-    else if (current.Shifting)
+    else if (current.Shifting ||
+             (demand > DriverTorqueDeadband && leadingOpen > 0.0 &&
+              (!witnessedOpen || elapsed - leadingOpen <= ShiftIntervalEpsilon)))
     {
         next.Phase = SimulationDrivePhase::ShiftOpen;
         Coupling = 0.0;
         IsRecoupling = true;
-        // Virtual unloaded spin is bookkeeping only; it produces zero
-        // chassis torque while the original selector reports a shift.
+        // True shift, exact boundary, or a crossing without the old
+        // open gear/rear-contact witness: no torque in this frame.
+        // The modeled unloaded spin is bookkeeping only.
         rpmTarget = FreeRpm(demand, FreeShiftTargetRpm);
     }
     else if (demand <= DriverTorqueDeadband)
@@ -236,6 +277,21 @@ SimulationDriveOutput SimulationDriveDelivery::Advance(
     }
     else
     {
+        if (leadingOpen > 0.0)
+        {
+            // The selector confirms a leading open span and previous
+            // measured state confirms the same gear and rear contacts.
+            // Integrate virtual unloaded RPM there, but no clutch work.
+            const double free = FreeRpm(demand, FreeShiftTargetRpm);
+            const double response = free >= ModeledRpm
+                ? EngineAccelerationSeconds : EngineDecaySeconds;
+            const auto open = Approach(ModeledRpm, free, leadingOpen, response);
+            ModeledRpm = std::clamp(open.End, IdleRpm, MaximumModeledRpm);
+            Coupling = 0.0;
+            IsRecoupling = true;
+            engineInterval = elapsed - leadingOpen;
+        }
+
         const double rolling = UnitSmooth(roadSpeed / LaunchEndSpeedCmPerSecond);
         const double initialLaunch = 0.53 + 0.26 * demand;
         const double target = initialLaunch + (1.0 - initialLaunch) * rolling;
@@ -247,9 +303,12 @@ SimulationDriveOutput SimulationDriveDelivery::Advance(
         next.Phase = IsRecoupling ? SimulationDrivePhase::ShiftRecoupling :
             atLaunch ? SimulationDrivePhase::LaunchCoupling :
                 SimulationDrivePhase::RollingCoupled;
-        const auto clutch = Approach(Coupling, target, elapsed, response);
+        const auto clutch = Approach(Coupling, target, engineInterval, response);
+        next.CoupledIntervalSeconds = engineInterval;
         next.EndCoupling = clutch.End;
-        next.MeanCoupling = clutch.Mean;
+        // The common physical request is a full-tick mean. The leading
+        // open span contributes exactly zero, not a guessed stale torque.
+        next.MeanCoupling = clutch.Mean * (engineInterval / elapsed);
         Coupling = clutch.End;
 
         // No loaded rotating shaft is integrated independently of Chaos.
@@ -261,7 +320,7 @@ SimulationDriveOutput SimulationDriveDelivery::Advance(
 
     const double rpmResponse = rpmTarget >= ModeledRpm
         ? EngineAccelerationSeconds : EngineDecaySeconds;
-    const auto engine = Approach(ModeledRpm, rpmTarget, elapsed, rpmResponse);
+    const auto engine = Approach(ModeledRpm, rpmTarget, engineInterval, rpmResponse);
     ModeledRpm = std::clamp(engine.End, IdleRpm, MaximumModeledRpm);
     next.ModeledEngineRpm = ModeledRpm;
     if (next.Phase == SimulationDrivePhase::LaunchCoupling ||
@@ -271,6 +330,13 @@ SimulationDriveOutput SimulationDriveDelivery::Advance(
         next.CurveFraction = CurveOutput(engine.Mean);
         next.DeliveryFactor = std::clamp(next.MeanCoupling * next.CurveFraction, 0.0, 1.0);
     }
+    // A late/neutral/released input cannot manufacture pre-shift demand
+    // from an open selector bit. Retain an admitted powered observation
+    // only while the trusted shift or its exact boundary is still visible.
+    PreviousPoweredShiftWitness = next.Phase == SimulationDrivePhase::ShiftOpen &&
+        demand > DriverTorqueDeadband && WantsSelectedGear(throttle, current.Gear) &&
+        contact.Limit > 0.0 && quietContact &&
+        (current.Shifting || (witnessedOpen && leadingOpen > 0.0));
     Last = next;
     return Last;
 }

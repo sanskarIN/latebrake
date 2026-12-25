@@ -26,7 +26,7 @@ class RivalPassReturnBindingTests(unittest.TestCase):
         self.assertIn("RivalPassReturnStrategy PassReturn;", header)
         self.assertIn("GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired", tick)
         abort = tick.split("if (PassResolution.AbortPassing)", 1)[1].split(
-            "const latebrake::PilotCommand FollowingCommand", 1)[0]
+            "const latebrake::PilotCommand JunctionPaced", 1)[0]
         self.assertIn("PassReturn.Cancel();", abort)
 
     def test_policy_does_not_mutate_physical_game_and_tests_link_production(self):

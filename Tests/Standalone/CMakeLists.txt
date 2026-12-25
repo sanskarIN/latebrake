@@ -3212,3 +3212,26 @@ target_sources(latebrake_research_SimulationPowerReapplication PRIVATE
 add_latebrake_portable_research_test(RivalRecoveryCorridorHandoff)
 target_sources(latebrake_research_RivalRecoveryCorridorHandoff PRIVATE
     ../../Source/Latebrake/Private/AI/RivalRecoveryCorridorHandoff.cpp)
+
+# Exercise the full measured oncoming corridor and checked live state machine.
+add_latebrake_portable_research_test(RivalOncomingYield)
+target_sources(latebrake_research_RivalOncomingYield PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalOncomingCorridor.cpp
+    ../../Source/Latebrake/Private/AI/RivalOncomingYield.cpp)
+
+# Compile verified gate-to-gate speed history and its optional metering.
+add_latebrake_portable_research_test(RivalObservedSectorPace)
+target_sources(latebrake_research_RivalObservedSectorPace PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalSectorPaceHistory.cpp
+    ../../Source/Latebrake/Private/AI/RivalObservedSectorPace.cpp)
+
+# Compile developer strategy receipts without the Unreal logger or game clock.
+add_latebrake_portable_research_test(RivalStrategyDecisionAudit)
+target_sources(latebrake_research_RivalStrategyDecisionAudit PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalStrategyDecisionAudit.cpp)
+
+# Compile the live leader observation and supplemental closing-gap governor.
+add_latebrake_portable_research_test(RivalLeaderBrakeWave)
+target_sources(latebrake_research_RivalLeaderBrakeWave PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalLeaderDecelerationEvidence.cpp
+    ../../Source/Latebrake/Private/AI/RivalLeaderBrakeWave.cpp)
