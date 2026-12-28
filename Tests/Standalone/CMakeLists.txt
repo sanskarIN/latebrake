@@ -2759,6 +2759,19 @@ else()
 endif()
 add_test(NAME MeasuredLapSplitReference COMMAND latebrake_measured_lap_split_reference_tests)
 
+# Read-only projection of the issued checkpoint comparison.
+add_executable(latebrake_measured_lap_debrief_tests
+    MeasuredLapDebriefTests.cpp
+    ../../Source/Latebrake/Private/Racing/MeasuredLapDebrief.cpp)
+target_include_directories(latebrake_measured_lap_debrief_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_measured_lap_debrief_tests PRIVATE cxx_std_20)
+if(MSVC)
+    target_compile_options(latebrake_measured_lap_debrief_tests PRIVATE /W4 /WX /UNDEBUG)
+else()
+    target_compile_options(latebrake_measured_lap_debrief_tests PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+endif()
+add_test(NAME MeasuredLapDebrief COMMAND latebrake_measured_lap_debrief_tests)
+
 # Crease-aware render and OBJ shading frames.
 add_latebrake_portable_research_test(OriginalVehicleSurfaceShading)
 
