@@ -3177,6 +3177,11 @@ add_latebrake_portable_research_test(RivalObstructionHistory)
 target_sources(latebrake_research_RivalObstructionHistory PRIVATE
     ../../Source/Latebrake/Private/AI/RivalObstructionHistory.cpp)
 
+# Verify launch admission against the production provider in the portable suite.
+add_latebrake_portable_research_test(SimulationLaunchAdmission)
+target_sources(latebrake_research_SimulationLaunchAdmission PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationLaunchAdmission.cpp)
+
 # Verify the supplied axle continuity model in the portable suite.
 add_latebrake_portable_research_test(SimulationAxleLoadContinuity)
 target_sources(latebrake_research_SimulationAxleLoadContinuity PRIVATE
