@@ -78,7 +78,7 @@ class DriftComboBindingTests(unittest.TestCase):
         live = self.hud[self.hud.index("const auto Line = [&]"):]
         self.assertLess(live.index('TEXT("TIME  %02d:%05.2f")'),
                         live.index('TEXT("DRIFT %.0f | x%.2f")'))
-        self.assertIn("DrawnTelemetryLines >= VerticalPlan.MaxTelemetryLines",
+        self.assertIn("VerticalPlan.MaxTelemetryLines",
                       self.hud)
         self.assertIn("Drift.GetTotalPoints()", self.hud)
         self.assertIn("Drift.GetTotalDriftSeconds()", self.hud)

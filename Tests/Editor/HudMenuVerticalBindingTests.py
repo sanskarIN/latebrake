@@ -40,7 +40,7 @@ class HudMenuVerticalBindingTests(unittest.TestCase):
     def test_save_failures_are_independent_of_menu_row_budget(self):
         for marker in (
             "MenuPlan.Valid && Mode->HasProgressSaveError()",
-            "const FString SaveNotice = FitHudText(",
+            "DrawStatusBadge(bTouchHUD",
             "bTouchHUD ? TEXT(\"SAVE FAILED\")",
             "WARNING: PROGRESS NOT SAVED",
             "MenuPlan.SaveWarningY",

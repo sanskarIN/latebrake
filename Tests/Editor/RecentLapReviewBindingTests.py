@@ -45,7 +45,7 @@ class RecentLapReviewBindingTests(unittest.TestCase):
     def test_per_lap_fee_attribution_is_observed_and_not_a_record(self):
         for mark in ("Row.PenaltyAttributionKnown", "Row.IncludedPenaltySeconds",
                      "Row.ClockExcludingPenaltySeconds", "LapReview.CompletePenaltyAttribution",
-                     "LapReview.CoversEntireRace", "FEE-EXCLUDED CLOCK IS NOT A LAP RECORD.",
+                     "LapReview.CoversEntireRace", "TIME BEFORE PENALTIES IS NOT A LAP RECORD.",
                      "RETAINED FEES +%.2fs"):
             self.assertIn(mark, self.hud)
         for mark in ("lap.PenaltyAttributionKnown", "lap.PenaltySeconds",

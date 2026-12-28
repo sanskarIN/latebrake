@@ -70,6 +70,36 @@ class GaragePurchaseConfirmationBindingTests(unittest.TestCase):
         self.assertNotIn("GaragePurchaseConfirm", source(
             "Source/Latebrake/Public/Progression/LatebrakePlayerSave.h"))
 
+    def test_keyboard_and_controller_back_dismiss_only_a_live_garage_offer(self):
+        bindings = source("Config/DefaultInput.ini")
+        for key in ("Escape", "Gamepad_Special_Right"):
+            self.assertIn(f'ActionName="Pause",Key={key})', bindings)
+        pawn = source("Source/Latebrake/Private/Vehicles/LatebrakeCarPawn.cpp")
+        self.assertIn('TEXT("Pause"), IE_Pressed, this, &ALatebrakeCarPawn::TogglePause', pawn)
+        toggle_pause = pawn.split("void ALatebrakeCarPawn::TogglePause()", 1)[1]
+        self.assertIn("Mode->ToggleRacePause();", toggle_pause.split("\nvoid ", 1)[0])
+
+        pause = self.mode.split(
+            "void ALatebrakeRaceGameMode::ToggleRacePause()", 1)[1]
+        pause = pause.split("\nvoid ALatebrakeRaceGameMode::", 1)[0]
+        gate, normal_close = pause.split("ToggleMenu();", 1)
+        conditions, cancel = gate.split("GaragePurchaseConfirm.Reset();", 1)
+        for marker in (
+            "if (Menu.IsOpen())",
+            "Menu.Current() == latebrake::MenuPage::Garage",
+            "CanEditGarageDuringRace(bCareerRace, Race)",
+            "GaragePurchaseConfirm.Preview(Garage.Snapshot(), FPlatformTime::Seconds()).IsPending()",
+        ):
+            self.assertIn(marker, conditions)
+        self.assertNotIn("GaragePurchaseConfirm.HasPending()", gate)
+        self.assertIn("Purchase offer canceled.", cancel)
+        self.assertIn("return;", cancel)
+        self.assertIn("return;", normal_close)
+        for forbidden in ("SetGamePaused(", "OnExplicitResume(", "SyncDesktopMenuPointerMode(",
+                          "Menu.Close(", "Garage.Unlock(", "Garage.Upgrade(",
+                          "ConfirmOrStage(", "SaveRecords("):
+            self.assertNotIn(forbidden, gate)
+
     def test_focus_loss_cancels_before_race_guard_can_ignore_menu(self):
         body = self.mode.split(
             "void ALatebrakeRaceGameMode::PauseForAppInterruption()", 1

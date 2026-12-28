@@ -20,6 +20,11 @@ class MenuNavigation final
 public:
     bool IsOpen() const noexcept { return Page != MenuPage::Closed; }
     MenuPage Current() const noexcept { return Page; }
+    std::uint64_t Revision() const noexcept { return PresentationRevision; }
+    void InvalidatePresentation() noexcept
+    {
+        if (++PresentationRevision == 0) ++PresentationRevision;
+    }
     const char* Title() const noexcept
     {
         return MenuPageNames[static_cast<std::size_t>(Page)];
@@ -27,10 +32,10 @@ public:
     void Open(MenuPage page = MenuPage::Main) noexcept
     {
         const int id = static_cast<int>(page);
-        Page = id <= 0 || id >= static_cast<int>(MenuPageNames.size())
-            ? MenuPage::Main : page;
+        SetPage(id <= 0 || id >= static_cast<int>(MenuPageNames.size())
+            ? MenuPage::Main : page);
     }
-    void Close() noexcept { Page = MenuPage::Closed; }
+    void Close() noexcept { SetPage(MenuPage::Closed); }
     void Toggle() noexcept
     {
         if (IsOpen()) Close();
@@ -40,15 +45,22 @@ public:
     {
         if (!IsOpen()) return;
         const int id = static_cast<int>(Page);
-        Page = static_cast<MenuPage>(id >= 10 ? 1 : id + 1);
+        SetPage(static_cast<MenuPage>(id >= 10 ? 1 : id + 1));
     }
     void Previous() noexcept
     {
         if (!IsOpen()) return;
         const int id = static_cast<int>(Page);
-        Page = static_cast<MenuPage>(id <= 1 ? 10 : id - 1);
+        SetPage(static_cast<MenuPage>(id <= 1 ? 10 : id - 1));
     }
 private:
+    void SetPage(MenuPage next) noexcept
+    {
+        if (Page == next) return;
+        Page = next;
+        InvalidatePresentation();
+    }
     MenuPage Page = MenuPage::Closed;
+    std::uint64_t PresentationRevision = 1;
 };
 } // namespace latebrake

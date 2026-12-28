@@ -73,6 +73,8 @@ public:
     void MenuNext();
     void MenuPrevious();
     void MenuActivate();
+    bool NavigateFromMainMenu(latebrake::MenuPage Destination, uint64 PresentedRevision);
+    uint64 GetMenuPresentationRevision() const { return Menu.Revision(); }
     bool IsMenuOpen() const { return Menu.IsOpen(); }
     latebrake::MenuPage GetMenuPage() const { return Menu.Current(); }
     FString GetMenuPageTitle() const { return FString(UTF8_TO_TCHAR(Menu.Title())); }

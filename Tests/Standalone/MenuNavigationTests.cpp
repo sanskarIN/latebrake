@@ -12,10 +12,15 @@ int main()
     using namespace latebrake;
     MenuNavigation menu;
     Check(!menu.IsOpen() && menu.Current() == MenuPage::Closed, "starts closed");
+    const auto closedRevision = menu.Revision();
     menu.Next();
-    Check(!menu.IsOpen(), "disabled navigation cannot open itself");
+    Check(!menu.IsOpen() && menu.Revision() == closedRevision,
+          "disabled navigation cannot open or invalidate itself");
     menu.Toggle();
     Check(menu.Current() == MenuPage::Main, "toggle opens main");
+    const auto firstMain = menu.Revision();
+    menu.Open(MenuPage::Main);
+    Check(menu.Revision() == firstMain, "same-page no-op preserves active hits");
     menu.Next();
     Check(menu.Current() == MenuPage::QuickRace, "next page");
     menu.Previous();
@@ -25,6 +30,12 @@ int main()
     Check(std::string(menu.Title()) == "Profile Summary", "title matches menu data");
     menu.Next();
     Check(menu.Current() == MenuPage::Main, "next wraps");
+    Check(menu.Revision() != firstMain && menu.Revision() != 0,
+          "back on same page cannot revive stale presentation");
+    const auto beforeFocusLoss = menu.Revision();
+    menu.InvalidatePresentation();
+    Check(menu.Current() == MenuPage::Main && menu.Revision() != beforeFocusLoss,
+          "focus loss invalidates without moving page");
     menu.Open(MenuPage::Settings);
     Check(menu.Current() == MenuPage::Settings, "settings directly accessible");
     menu.Close();

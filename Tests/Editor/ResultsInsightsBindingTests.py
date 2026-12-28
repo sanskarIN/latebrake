@@ -67,7 +67,7 @@ class ResultsInsightsBindingTests(unittest.TestCase):
             self.assertNotIn(forbidden, clean)
         for fragment in (
             '#include "Racing/CleanLapPaceReview.h"',
-            "BuildCleanLapPaceReview(Race)", "FEE-FREE LAPS: %d/%d RETAINED",
+            "BuildCleanLapPaceReview(Race)", "PENALTY-FREE LAPS: %d/%d RETAINED",
             "CleanPace.HasAdjacentComparison", "CleanPace.FastestLap",
         ):
             self.assertIn(fragment, self.hud)

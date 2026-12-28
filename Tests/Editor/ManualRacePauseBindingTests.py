@@ -84,7 +84,7 @@ class ManualRacePauseBindingTests(unittest.TestCase):
                         touch.index("TouchDrive.Press("))
 
     def test_manual_pause_visible_without_engine_world_paused(self):
-        self.assertIn('TEXT("PAUSED  -  ESC TO RESUME")', self.hud)
+        self.assertIn('TEXT("PAUSED - ESC / MENU TO RESUME")', self.hud)
         self.assertGreaterEqual(
             self.hud.count("Mode->IsManualRacePauseActive()"), 2,
             "fallback pause must show in status AND pressed touch pad")

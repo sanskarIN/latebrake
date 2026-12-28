@@ -2436,7 +2436,8 @@ void ALatebrakeCarPawn::ApplyTouch(ETouchIndex::Type FingerIndex,
             if (Region == latebrake::TouchControl::Restart) MenuDetailsPrevious();
             else if (Region == latebrake::TouchControl::Recover) MenuDetailsNext();
             else if (Region == latebrake::TouchControl::CareerNext) MenuNext();
-            else if (Region == latebrake::TouchControl::CareerStart) MenuActivate();
+            else if (Region == latebrake::TouchControl::CareerStart &&
+                latebrake::CanActivateMenuPage(Mode->GetMenuPage())) MenuActivate();
             else if (Region == latebrake::TouchControl::MenuBrowse) CareerNext();
             else if (Region == latebrake::TouchControl::Pause) MenuToggle();
         }
@@ -2628,7 +2629,10 @@ void ALatebrakeCarPawn::MenuDetailsNext()
             {
                 if (ALatebrakeRaceHUD* Hud = Cast<ALatebrakeRaceHUD>(PC->GetHUD()))
                 {
-                    Hud->ScrollMenuDetails(1);
+                    if (!Hud->TryAdvanceMainMenuFocus(this, 1))
+                    {
+                        Hud->ScrollMenuDetails(1);
+                    }
                 }
             }
         }
@@ -2646,7 +2650,10 @@ void ALatebrakeCarPawn::MenuDetailsPrevious()
             {
                 if (ALatebrakeRaceHUD* Hud = Cast<ALatebrakeRaceHUD>(PC->GetHUD()))
                 {
-                    Hud->ScrollMenuDetails(-1);
+                    if (!Hud->TryAdvanceMainMenuFocus(this, -1))
+                    {
+                        Hud->ScrollMenuDetails(-1);
+                    }
                 }
             }
         }
@@ -2662,6 +2669,22 @@ void ALatebrakeCarPawn::MenuActivate()
         ? GetWorld()->GetAuthGameMode<ALatebrakeRaceGameMode>() : nullptr;
     if (!Mode || !Mode->IsMenuOpen()) return;
     ClearDriverInputs();
+#if !PLATFORM_ANDROID
+    if (Mode->GetMenuPage() == latebrake::MenuPage::Main)
+    {
+        APlayerController* PC = Cast<APlayerController>(GetController());
+        ALatebrakeRaceHUD* Hud = PC ? Cast<ALatebrakeRaceHUD>(PC->GetHUD()) : nullptr;
+        if (!Hud) return;
+        uint64 DashboardRevision = 0;
+        const auto DashboardHit = Hud->SelectFocusedMainMenuCard(this, DashboardRevision);
+        if (DashboardHit.Consumed)
+        {
+            if (DashboardHit.Destination != latebrake::MenuPage::Closed)
+                Mode->NavigateFromMainMenu(DashboardHit.Destination, DashboardRevision);
+            return;
+        }
+    }
+#endif
     Mode->MenuActivate();
 }
 
@@ -2727,6 +2750,18 @@ void ALatebrakeCarPawn::MenuMousePressed()
     {
         return;
     }
+    uint64 DashboardRevision = 0;
+    const auto DashboardHit = Hud->HitTestMainMenuDashboard(
+        MouseX, MouseY, this, DashboardRevision);
+    if (DashboardHit.Consumed)
+    {
+        ClearDriverInputs();
+        if (DashboardHit.Destination != latebrake::MenuPage::Closed)
+        {
+            Mode->NavigateFromMainMenu(DashboardHit.Destination, DashboardRevision);
+        }
+        return;
+    }
     const latebrake::DesktopMenuMouseAction Action =
         Hud->HitTestMenuMouse(MouseX, MouseY);
     if (Action == latebrake::DesktopMenuMouseAction::None)
@@ -2746,7 +2781,11 @@ void ALatebrakeCarPawn::MenuMousePressed()
     case latebrake::DesktopMenuMouseAction::DetailsDown:
         Hud->ScrollMenuDetails(1); break;
     case latebrake::DesktopMenuMouseAction::Activate:
-        Mode->MenuActivate(); break;
+        if (Mode->GetMenuPage() == latebrake::MenuPage::Main)
+            MenuActivate();
+        else
+            Mode->MenuActivate();
+        break;
     case latebrake::DesktopMenuMouseAction::Close:
         Mode->ToggleMenu(); break;
     default: break;
@@ -2760,6 +2799,14 @@ void ALatebrakeCarPawn::CareerNext()
     if (ALatebrakeRaceGameMode* Mode =
         GetWorld()->GetAuthGameMode<ALatebrakeRaceGameMode>())
     {
+#if !PLATFORM_ANDROID
+        if (Mode->IsMenuOpen() && Mode->GetMenuPage() == latebrake::MenuPage::Main)
+        {
+            APlayerController* PC = Cast<APlayerController>(GetController());
+            ALatebrakeRaceHUD* Hud = PC ? Cast<ALatebrakeRaceHUD>(PC->GetHUD()) : nullptr;
+            if (!Hud || Hud->TryAdvanceMainMenuFocus(this, 1)) return;
+        }
+#endif
         Mode->CycleCareerEvent();
     }
 }
@@ -2770,7 +2817,7 @@ void ALatebrakeCarPawn::CareerStart()
     if (ALatebrakeRaceGameMode* Mode =
         GetWorld()->GetAuthGameMode<ALatebrakeRaceGameMode>())
     {
-        if (Mode->IsMenuOpen()) Mode->MenuActivate();
+        if (Mode->IsMenuOpen()) MenuActivate();
         else Mode->StartCareerEvent(Mode->GetMenuCareerEventId());
     }
 }

@@ -179,6 +179,35 @@ int main()
     Check(!DesktopMenuMouseActionEnabled(
               DesktopMenuMouseAction::None, {true, true}),
           "None is never a clickable action");
+
+    const auto activate = plan.Buttons[4].Bounds;
+    const auto profileBeforeDraw =
+        AvailableDesktopMenuDetails(MenuPage::Profile, pager);
+    Check(!DesktopMenuMouseActionEnabled(
+              DesktopMenuMouseAction::Activate, profileBeforeDraw) &&
+          click(activate, profileBeforeDraw) == DesktopMenuMouseAction::None,
+          "informational Profile cannot activate before pager sync");
+    pager.Synchronize(MenuPage::Profile, 11, 3);
+    const auto profile = AvailableDesktopMenuDetails(MenuPage::Profile, pager);
+    Check(!DesktopMenuMouseActionEnabled(DesktopMenuMouseAction::Activate, profile) &&
+          click(activate, profile) == DesktopMenuMouseAction::None,
+          "informational Profile paints Activate disabled and has no click hit");
+    Check(click(plan.Buttons[0].Bounds, profile) ==
+              DesktopMenuMouseAction::PreviousPage &&
+          click(plan.Buttons[1].Bounds, profile) ==
+              DesktopMenuMouseAction::NextPage &&
+          click(plan.Buttons[5].Bounds, profile) ==
+              DesktopMenuMouseAction::Close &&
+          click(detailDown, profile) == DesktopMenuMouseAction::DetailsDown,
+          "Profile retains menu navigation, detail paging and Close");
+    const auto quickRace = AvailableDesktopMenuDetails(MenuPage::QuickRace, pager);
+    Check(DesktopMenuMouseActionEnabled(DesktopMenuMouseAction::Activate, quickRace) &&
+          click(activate, quickRace) == DesktopMenuMouseAction::Activate &&
+          click(detailDown, quickRace) == DesktopMenuMouseAction::None,
+          "actionable page keeps Activate while old detail geometry is stale");
+    Check(click(activate, AvailableDesktopMenuDetails(MenuPage::Closed, pager)) ==
+              DesktopMenuMouseAction::None,
+          "closed page cannot activate through stale dock geometry");
     // Wheel events must stay inside the actual left details lane, away
     // from menu actions and the persistent SAVE FAILED/footer baseline.
     for (const auto& [width, height] :
