@@ -124,15 +124,22 @@ class ReplayStudioApp {
     this.loadController?.abort();
     const controller=new AbortController();this.loadController=controller;
     if(file)text('fileStatus',`Loading ${filenameLabel(file.name)}…`);
+    let declined=false;
     try {
       const loaded=await loadLocalReplay(file,controller.signal);
       if(controller.signal.aborted)return;
       if(this.primary&&this.primary.timeline.identity!==loaded.timeline.identity&&
         ((this.notebook?.size??0)>0||(this.clips?.size??0)>0)&&
-        !window.confirm('Opening another replay resets unsaved local notes and clips. Continue?'))return;
+        !window.confirm('Opening another replay resets unsaved local notes and clips. Continue?')){
+        declined=true;
+        return;
+      }
       const added=this.shelf.add(loaded);
       if(added.status==='eviction-required'){
-        if(!window.confirm('Session shelf is full. Remove oldest in-memory replay to add this source?'))return;
+        if(!window.confirm('Session shelf is full. Remove oldest in-memory replay to add this source?')){
+          declined=true;
+          return;
+        }
         this.shelf.add(loaded,true);
       }
       this.activate(loaded);
@@ -142,7 +149,15 @@ class ReplayStudioApp {
       if(controller.signal.aborted)return;
       text('fileStatus',this.primary?filenameLabel(this.primary.filename):'No replay loaded');
       this.announce(error instanceof Error?error.message:'Unable to load replay',true);
-    } finally {if(this.loadController===controller)this.loadController=null;}
+    } finally {
+      if(this.loadController===controller){
+        this.loadController=null;
+        if(declined){
+          text('fileStatus',this.primary?filenameLabel(this.primary.filename):'No replay loaded');
+          this.announce(this.primary?'Replay import cancelled. Current replay kept.':'Replay import cancelled.');
+        }
+      }
+    }
   }
   private activate(loaded:LocalLoadResult):void {
     this.primary=loaded;this.secondary=null;this.compareReport=null;
