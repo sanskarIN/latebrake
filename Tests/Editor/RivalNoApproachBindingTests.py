@@ -49,7 +49,7 @@ class RivalNoApproachBindingTests(unittest.TestCase):
             "MeaningfulApproachCm = 260.0",
             "NoApproachRecoverSeconds = 8.0",
             "NoApproachMinSpeedCmPerSecond = 450.0",
-            "NoApproachMaxFrameSeconds = 0.10",
+            "NoApproachMaxFrameSeconds = GateMaxObservationSeconds",
             "MaxQualifiedWaypointDistanceCm = 50000.0",
             "ApproachReferenceDistanceCm - MeaningfulApproachCm",
             "StationarySeconds >= 8.0 - 1.0e-9 || noApproachStall",
@@ -66,6 +66,26 @@ class RivalNoApproachBindingTests(unittest.TestCase):
         self.assertNotIn("SetActorLocation", self.route)
         self.assertNotIn("AwardCredits", self.route)
         self.assertNotIn("GetRace(", self.route)
+
+    def test_player_and_rival_share_the_bounded_timing_predicate(self):
+        gate = load("Source/Latebrake/Public/Racing/CircuitGateCrossing.h")
+        self.assertIn("GateMaxObservationSeconds = 0.10;", gate)
+        self.assertIn("std::isfinite(deltaSeconds) && deltaSeconds > 0.0", gate)
+        self.assertIn("deltaSeconds <= GateMaxObservationSeconds", gate)
+        self.assertIn("return HasQualifiedGateFrameTime(deltaSeconds);", self.route)
+        tick = self.rival.split("void ALatebrakeRivalCar::Tick(", 1)[1]
+        self.assertLess(tick.index("HasQualifiedFrameTime("),
+                        tick.index("RivalGateTrace.Sample("))
+        session = load("Source/Latebrake/Public/Racing/CheckpointSessionTrace.h")
+        timed = session.split("SampleTimedDetailed(", 1)[1]
+        self.assertLess(timed.index("if (!HasQualifiedGateFrameTime(deltaSeconds))"),
+                        timed.index("return SampleDetailed("))
+        player = load("Source/Latebrake/Private/Racing/LatebrakeCheckpoint.cpp")
+        player_tick = player.split("void ALatebrakeCheckpoint::Tick(", 1)[1]
+        self.assertLess(player_tick.index("Mode->GetRace().IsFinished()"),
+                        player_tick.index("MotionTrace.SampleTimedDetailed("))
+        self.assertLess(player_tick.index("MotionTrace.SampleTimedDetailed("),
+                        player_tick.index("Mode->RegisterCheckpoint("))
 
     def test_pause_menu_focus_interruptions_clear_stalled_time(self):
         tick = self.rival.split("void ALatebrakeRivalCar::Tick(", 1)[1]

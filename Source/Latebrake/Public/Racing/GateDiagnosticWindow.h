@@ -33,6 +33,15 @@ public:
         return IsReady();
     }
 
+    // Runtime checkpoint reports measure admitted observation time, not wall
+    // time. Rejected intervals remain evidence but cannot mature a window.
+    bool RecordQualified(CheckpointTraceResult result, double deltaSeconds) noexcept
+    {
+        return Record(result, HasQualifiedGateFrameTime(deltaSeconds) &&
+                                  result.Trace != CheckpointTraceDecision::InvalidFrameTime
+                                  ? deltaSeconds : 0.0);
+    }
+
     bool IsReady() const noexcept { return Elapsed >= IntervalSeconds; }
     double ElapsedSeconds() const noexcept { return Elapsed; }
 

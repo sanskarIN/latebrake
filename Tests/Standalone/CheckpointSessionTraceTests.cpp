@@ -81,6 +81,31 @@ int main()
     Require(race.IsFinished() && race.GetCompletedLaps() == 1,
             "four real post-resume gates finish one ordered lap");
 
+    // A short spatial crossing with a stalled/malformed frame is not
+    // evidence, and its endpoint must not seed the next observed segment.
+    for (const double invalid : {0.0, -0.01, 0.101,
+            std::numeric_limits<double>::infinity(),
+            std::numeric_limits<double>::quiet_NaN()})
+    {
+        CheckpointSessionTrace timed;
+        const CircuitGateSample before{{EastX - 100.0, SouthY}, height};
+        const CircuitGateSample after{{EastX + 100.0, SouthY}, height};
+        auto sample = [&](double dt, CircuitGateSample position)
+        {
+            return timed.SampleTimedDetailed(0, 7, 13, dt, position, 300.0, 0.0);
+        };
+        Require(sample(1.0 / 60.0, before).Trace ==
+                    CheckpointTraceDecision::InitialBaseline, "timed baseline");
+        Require(sample(invalid, after).Trace ==
+                    CheckpointTraceDecision::InvalidFrameTime && !timed.HasBaseline(),
+                "invalid interval cannot score or preserve motion");
+        Require(sample(1.0 / 120.0, after).Trace ==
+                    CheckpointTraceDecision::InitialBaseline, "resume re-arms only");
+        Require(!sample(1.0 / 240.0, before).Crossed(), "return is not a crossing");
+        Require(sample(GateMaxObservationSeconds, after).Crossed(),
+                "qualified forward crossing and inclusive time boundary");
+    }
+
     CheckpointSessionTrace trace;
     const CircuitGateSample approach{{EastX - 100.0, SouthY}, height};
     const CircuitGateSample depart{{EastX + 100.0, SouthY}, height};
