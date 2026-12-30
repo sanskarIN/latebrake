@@ -3259,3 +3259,8 @@ add_latebrake_portable_research_test(RivalPitBerthPassReservation)
 target_sources(latebrake_research_RivalPitBerthPassReservation PRIVATE
     ../../Source/Latebrake/Private/AI/RivalPitBerthEvidence.cpp
     ../../Source/Latebrake/Private/AI/RivalPitBerthPassReservation.cpp)
+
+# Portable Simulation-only rival starter-slot proof.
+add_latebrake_portable_research_test(RivalGridStartAdmission)
+target_sources(latebrake_research_RivalGridStartAdmission PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalGridStartAdmission.cpp)
