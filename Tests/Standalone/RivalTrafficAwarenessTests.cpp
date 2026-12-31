@@ -133,22 +133,26 @@ int main()
     const auto outward = YieldRivalToPlayer(cruise, diverging);
     Require(!outward.Brake && outward.Throttle == cruise.Throttle,
             "same-side travel AWAY from lane cannot invent contact");
-    // At t = 1500 / 1700 the -200 cm/s sweep reaches 223.53 cm,
-    // strictly inside the 225 cm corridor just before center alignment.
+    // This old near-miss fixture reaches 223.5cm at center alignment,
+    // entering the open 225cm corridor just before the window closes.
     auto lastMomentCutIn = imminentMerge;
     lastMomentCutIn.PlayerWorldVelocityY = -200.0;
     Require(YieldRivalToPlayer(cruise, lastMomentCutIn).Brake,
-            "the last-moment crossing inside the corridor triggers braking");
+            "the original projection becomes a real last-moment cut-in");
+
     auto nearMiss = imminentMerge;
     nearMiss.PlayerWorldVelocityY = -190.0;
     const auto grazing = YieldRivalToPlayer(cruise, nearMiss);
     Require(!grazing.Brake && grazing.Throttle == cruise.Throttle,
-            "a sweep staying outside the corridor does not brake");
+            "a lateral sweep staying outside clearance remains untouched");
+
+    // With a one-second risk end, the lateral edge is touched exactly,
+    // never entered. The strict corridor excludes that grazing point.
     auto exactEdge = Traffic(1500, 400, 2200, 700);
     exactEdge.PlayerWorldVelocityY = -175.0;
     const auto touching = YieldRivalToPlayer(cruise, exactEdge);
     Require(!touching.Brake && touching.Throttle == cruise.Throttle,
-            "touching the open corridor edge does not brake");
+            "touching the open corridor edge cannot trigger braking");
     auto distantCross = imminentMerge;
     distantCross.PlayerX = 5500.0;
     const auto farUncertain = YieldRivalToPlayer(cruise, distantCross);

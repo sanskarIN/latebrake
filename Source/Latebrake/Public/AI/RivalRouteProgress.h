@@ -100,25 +100,23 @@ public:
                              double deltaSeconds) noexcept
     {
         return ObserveCore(distanceCm, speedCmPerSecond, deltaSeconds,
-                           false, false, false, true);
+                           false, false, false);
     }
 
     RouteObservation ObserveVerifiedGate(
         double distanceCm, double speedCmPerSecond,
         double deltaSeconds, bool forwardPlaneCrossed,
-        bool observationBlockedByTraffic = false,
-        bool permitsRecoveryRequest = true) noexcept
+        bool observationBlockedByTraffic = false) noexcept
     {
         return ObserveCore(distanceCm, speedCmPerSecond, deltaSeconds,
-                           true, forwardPlaneCrossed, observationBlockedByTraffic,
-                           permitsRecoveryRequest);
+                           true, forwardPlaneCrossed, observationBlockedByTraffic);
     }
 
 private:
     RouteObservation ObserveCore(
         double distanceCm, double speedCmPerSecond, double deltaSeconds,
         bool requiresPlaneCrossing, bool forwardPlaneCrossed,
-        bool observationBlockedByTraffic, bool permitsRecoveryRequest) noexcept
+        bool observationBlockedByTraffic) noexcept
     {
         // Until the engine has reported the outcome, a pending recovery
         // cannot silently advance a waypoint or trigger another attempt.
