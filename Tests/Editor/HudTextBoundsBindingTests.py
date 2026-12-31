@@ -45,14 +45,14 @@ class HudTextBoundsBindingTests(unittest.TestCase):
     def test_real_menu_race_and_status_are_all_measured(self):
         for marker in (
             "const FString Fitted = FitHudText(\n                Value, GEngine->GetSmallFont(), UIScale);",
-            "const FString Fitted = FitHudText(Content, Font, TextScale);",
-            "const FString SaveMessage = FitHudText(",
-            "const FString PauseMessage = FitHudText(",
-            "const FString FinishMessage = FitHudText(",
+            "const FString Fitted = FitHudText(Entry.Content, Font, TextScale);",
+            'DrawStatusBadge(bTouchHUD ? TEXT("SAVE FAILED - PROGRESS NOT STORED")',
+            "const FString Fitted = FitHudText(Value, Font, TextScale);",
+            "latebrake::CalculateHudStatusBadgeGeometry({",
             "const FString FooterMessage = FitHudText(",
             "SAVE FAILED - PROGRESS NOT STORED",
             "PAUSED - TAP PAUSE",
-            "FINISHED - RESTART",
+            "FINISHED - TAP RESTART",
             "INVALID FINISH",
             'TEXT("L%d/%d G%d/%d")',
         ):
@@ -60,7 +60,7 @@ class HudTextBoundsBindingTests(unittest.TestCase):
         self.assertEqual(self.hud.count("const auto FitHudText ="), 1)
         self.assertLess(self.hud.index("const auto FitHudText ="),
                         self.hud.index("const auto MenuLine ="))
-        self.assertIn("DrawnTelemetryLines >= VerticalPlan.MaxTelemetryLines", self.hud)
+        self.assertIn("VerticalPlan.MaxTelemetryLines", self.hud)
 
     def test_genuine_touch_layout_used_with_non_authoritative_bounds(self):
         for marker in (

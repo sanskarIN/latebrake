@@ -119,9 +119,18 @@ class DesktopMenuMouseBindingTests(unittest.TestCase):
             "latebrake::AvailableDesktopMenuDetails("), 3)
         self.assertIn("Mode->GetMenuPage(), MenuPager", self.hud)
         self.assertIn("Mode->GetMenuPage(), MenuPager);", self.hud)
-        self.assertIn(
-            "return latebrake::HitTestDesktopMenuMouse(buttons, x, y,",
-            self.hud)
+        click_path = self.hud.split(
+            "ALatebrakeRaceHUD::HitTestMenuMouse(", 1)[1].split(
+            "ALatebrakeRaceHUD::ReadMainMenuInputSnapshot(", 1)[0]
+        for guard in ("PaintedMenuDockRevision != Mode->GetMenuPresentationRevision()",
+                      "LiveWidth != PaintedMenuDockWidth",
+                      "PaintedMenuDockPawn.Get() != PlayerOwner->GetPawn()"):
+            self.assertLess(click_path.index(guard),
+                            click_path.index("PaintedMenuDock, x, y, PaintedMenuDockActions"))
+        self.assertIn("DesktopMenuMouseActionEnabled(action, availability)", click_path)
+        self.assertIn("PaintedMenuDockActions = MenuAvailability;", self.hud)
+        self.assertIn("PaintedMenuDockRevision = Mode->GetMenuPresentationRevision();",
+                      self.hud)
         self.assertIn("MouseMenu, CursorX, CursorY, MenuAvailability)",
                       self.hud)
         self.assertIn("Button.Action, MenuAvailability", self.hud)

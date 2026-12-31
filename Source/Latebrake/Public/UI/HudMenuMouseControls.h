@@ -3,6 +3,7 @@
 #include "Garage/GarageAppearance.h"
 #include "UI/HudLayout.h"
 #include "UI/MenuDetailPager.h"
+#include "UI/MenuNavigation.h"
 #include "UI/HudMenuVerticalPlan.h"
 #include "UI/HudTextBounds.h"
 
@@ -101,17 +102,40 @@ struct DesktopMenuMouseAvailability final
     bool Activate = true;
 };
 
+constexpr bool CanActivateMenuPage(MenuPage page) noexcept
+{
+    switch (page)
+    {
+    case MenuPage::Main:
+    case MenuPage::QuickRace:
+    case MenuPage::Career:
+    case MenuPage::Championships:
+    case MenuPage::Challenges:
+    case MenuPage::Garage:
+    case MenuPage::Results:
+    case MenuPage::Pause:
+    case MenuPage::Settings:
+        return true;
+    case MenuPage::Closed:
+    case MenuPage::Profile:
+        return false;
+    }
+    return false;
+}
+
 inline DesktopMenuMouseAvailability AvailableDesktopMenuDetails(
     MenuPage visiblePage, const MenuDetailPager& pager) noexcept
 {
+    // Activation follows the visible page even when its pager is stale.
+    const bool canActivate = CanActivateMenuPage(visiblePage);
     // After a page switch, do not expose stale scroll actions until DrawHUD
     // synchronizes the actual visible page. Also fail closed on a closed menu.
     if (visiblePage == MenuPage::Closed || pager.GetPage() != visiblePage)
     {
-        return {};
+        return {false, false, canActivate};
     }
     const MenuDetailWindow window = pager.Window();
-    return {window.HasPrevious, window.HasNext};
+    return {window.HasPrevious, window.HasNext, canActivate};
 }
 
 // A disabled Garage EQUIP must never disable page/detail navigation or CLOSE.
@@ -123,7 +147,7 @@ inline DesktopMenuMouseAvailability AvailableDesktopMenuActions(
     auto availability = AvailableDesktopMenuDetails(page, pager);
     if (page == MenuPage::Garage)
     {
-        availability.Activate = canEquipGarageViewed;
+        availability.Activate = availability.Activate && canEquipGarageViewed;
     }
     return availability;
 }

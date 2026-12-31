@@ -25,9 +25,15 @@ class HudVerticalPlanBindingTests(unittest.TestCase):
         self.assertIn('#include "UI/HudVerticalPlan.h"', self.hud)
         self.assertIn("latebrake::CalculateHudVerticalPlan(", self.hud)
         self.assertIn("bTouchHUD = true;", self.hud)
-        self.assertIn("DrawnTelemetryLines >= VerticalPlan.MaxTelemetryLines",
+        self.assertIn("VerticalPlan.MaxTelemetryLines",
                       self.hud)
-        self.assertIn("++DrawnTelemetryLines;", self.hud)
+        self.assertIn("DrawSelectedHudTelemetry(SelectedLines", self.hud)
+        self.assertIn("PendingLines.Num() < latebrake::HudTelemetryCandidateCapacity", self.hud)
+        for kind in ("Blocking", "Clock", "Progress", "Speed", "Start", "Urgent", "Navigation"):
+            self.assertIn(f"TelemetryKind::{kind}", self.hud)
+        self.assertIn("Line(MoveTemp(UrgentCue), Accent, false, TelemetryKind::Urgent)", self.hud)
+        self.assertLess(self.hud.index("const auto SelectedLines = Priority.Select("),
+                        self.hud.index("const double StatusY = VerticalPlan.RaceStatusY;"))
         self.assertIn("Content.IsEmpty()", self.hud)
         self.assertEqual(self.hud.count("const auto Line = [&]"), 1)
         self.assertLess(self.hud.index("CalculateHudVerticalPlan("),
@@ -60,16 +66,18 @@ class HudVerticalPlanBindingTests(unittest.TestCase):
 
     def test_critical_status_drawn_without_ordinary_row_budget(self):
         hud = self.hud
+        self.assertIn("latebrake::CalculateHudStatusBadgeGeometry({", hud)
+        self.assertIn("DrawStatusBadge(bTouchHUD", hud)
         self.assertIn("VerticalPlan.SaveWarningY", hud)
         self.assertIn("VerticalPlan.RaceStatusY", hud)
         self.assertIn("WARNING: LOCAL PROGRESS COULD NOT BE SAVED", hud)
-        self.assertIn("PAUSED  -  ESC TO RESUME", hud)
-        self.assertIn("FINISHED! PRESS T TO RACE AGAIN", hud)
-        self.assertIn("INVALID FINISH - PRESS T TO RETRY", hud)
+        self.assertIn("PAUSED - ESC / MENU TO RESUME", hud)
+        self.assertIn("FINISHED - T: RACE AGAIN", hud)
+        self.assertIn("INVALID FINISH - T: RETRY", hud)
         self.assertLess(hud.index("VerticalPlan.SaveWarningY"),
                         hud.index("VerticalPlan.RaceStatusY"))
         self.assertIn("latebrake::CanAwardFinishedRace(Race)", hud)
-        self.assertNotIn('Line(TEXT("PAUSED  -  ESC TO RESUME")', hud)
+        self.assertNotIn('Line(TEXT("PAUSED - ESC / MENU TO RESUME")', hud)
 
     def test_touch_bounds_reuse_real_hit_region_and_are_non_authoritative(self):
         for marker in (

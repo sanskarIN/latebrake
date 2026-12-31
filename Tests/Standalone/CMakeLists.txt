@@ -2794,6 +2794,7 @@ target_sources(latebrake_research_RaceSessionCrossSystemSafety PRIVATE
 add_latebrake_portable_research_test(RivalPassGateRetry)
 add_latebrake_portable_research_test(HudIntegratedReadouts)
 add_latebrake_portable_research_test(HudIntegratedViewportSafety)
+add_latebrake_portable_research_test(HudStatusBadge)
 
 # Windows top-down preview helpers are pure C++20 source; compile their
 # runtime policies on all platforms even when the Win32 EXE is not built.

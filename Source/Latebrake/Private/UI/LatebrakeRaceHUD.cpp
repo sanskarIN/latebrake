@@ -9,6 +9,8 @@
 #include "Vehicles/VehicleBodyKitRecipe.h"
 #include "Vehicles/VehiclePaintRecipe.h"
 #include "UI/HudVerticalPlan.h"
+#include "UI/HudStatusBadge.h"
+#include "UI/HudTelemetryPriority.h"
 #include "UI/HudTextBounds.h"
 #include "UI/HudMenuVerticalPlan.h"
 #include "Racing/FinishedRaceInsights.h"
@@ -92,19 +94,114 @@ latebrake::DesktopMenuMouseAction ALatebrakeRaceHUD::HitTestMenuMouse(
     }
     const double width = static_cast<double>(Canvas->SizeX);
     const double height = static_cast<double>(Canvas->SizeY);
-    const auto buttons = latebrake::CalculateDesktopMenuMouseLayout(
-        width, height, latebrake::CalculateHudLayout(width, height),
-        false, true);
+    int32 LiveWidth = 0;
+    int32 LiveHeight = 0;
+    if (PlayerOwner) PlayerOwner->GetViewportSize(LiveWidth, LiveHeight);
+    if (!PlayerOwner || !PaintedMenuDockPawn.IsValid() ||
+        PaintedMenuDockPawn.Get() != PlayerOwner->GetPawn() ||
+        !PaintedMenuDock.Valid || Mode->IsFocusLossGuardActive() ||
+        PaintedMenuDockRevision != Mode->GetMenuPresentationRevision() ||
+        LiveWidth != PaintedMenuDockWidth || LiveHeight != PaintedMenuDockHeight ||
+        width != LiveWidth || height != LiveHeight)
+    {
+        return latebrake::DesktopMenuMouseAction::None;
+    }
+    const auto action = latebrake::HitTestDesktopMenuMouse(
+        PaintedMenuDock, x, y, PaintedMenuDockActions);
     const auto availability = latebrake::AvailableDesktopMenuDetails(
         Mode->GetMenuPage(), MenuPager);
-    return latebrake::HitTestDesktopMenuMouse(buttons, x, y,
-        availability);
+    return latebrake::DesktopMenuMouseActionEnabled(action, availability)
+        ? action : latebrake::DesktopMenuMouseAction::None;
 #endif
+}
+
+latebrake::MainMenuDashboardSnapshot ALatebrakeRaceHUD::ReadMainMenuInputSnapshot(
+    const APawn* InputPawn, int32& Width, int32& Height) const
+{
+    const ALatebrakeRaceGameMode* Mode = GetWorld()
+        ? GetWorld()->GetAuthGameMode<ALatebrakeRaceGameMode>() : nullptr;
+    if (PlayerOwner) PlayerOwner->GetViewportSize(Width, Height);
+    return Mode
+        ? latebrake::MainMenuDashboardSnapshot{
+            Mode->IsMenuOpen(), Mode->GetMenuPage(),
+            PlayerOwner && PlayerOwner->IsLocalController() && InputPawn &&
+                MainDashboardPawn.IsValid() &&
+                MainDashboardPawn.Get() == PlayerOwner->GetPawn() &&
+                MainDashboardPawn.Get() == InputPawn &&
+                Mode->HasLocalPlayerDriver(),
+            Mode->IsFocusLossGuardActive(),
+            Mode->GetMenuPresentationRevision(), MainMenuFocus}
+        : latebrake::MainMenuDashboardSnapshot{};
+}
+
+latebrake::MainMenuDashboardHit ALatebrakeRaceHUD::HitTestMainMenuDashboard(
+    double x, double y, const APawn* InputPawn, uint64& OutRevision) const
+{
+    OutRevision = 0;
+#if PLATFORM_ANDROID
+    (void)x;
+    (void)y;
+    (void)InputPawn;
+    return {};
+#else
+    int32 Width = 0;
+    int32 Height = 0;
+    const auto Current = ReadMainMenuInputSnapshot(InputPawn, Width, Height);
+    OutRevision = MainDashboard.Snapshot.Revision;
+    return latebrake::HitPresentedMainMenuDashboard(
+        MainDashboard, Current, Width, Height, x, y);
+#endif
+}
+
+latebrake::MainMenuDashboardHit ALatebrakeRaceHUD::SelectFocusedMainMenuCard(
+    const APawn* InputPawn, uint64& OutRevision) const
+{
+    OutRevision = 0;
+#if PLATFORM_ANDROID
+    (void)InputPawn;
+    return {};
+#else
+    int32 Width = 0;
+    int32 Height = 0;
+    const auto Current = ReadMainMenuInputSnapshot(InputPawn, Width, Height);
+    if (!Current.MenuOpen || Current.Page != latebrake::MenuPage::Main) return {};
+    // Before a matching frame (or after a focus move, resize, pawn or page
+    // change) the dashboard owns Select but must not choose an old card.
+    if (!Current.AllowsNavigation() || MainMenuFrameSnapshot != Current ||
+        MainMenuFrameWidth != Width || MainMenuFrameHeight != Height)
+        return {true, latebrake::MenuPage::Closed};
+    if (!MainDashboard.Valid) return {}; // A real text-menu frame: legacy Select.
+    if (MainDashboard.Snapshot != Current ||
+        !latebrake::ValidMainMenuDashboardLayout(MainDashboard.Layout) ||
+        MainDashboard.Layout.Width != Width || MainDashboard.Layout.Height != Height ||
+        !MainDashboard.Rendered[static_cast<std::size_t>(Current.Focused)])
+        return {true, latebrake::MenuPage::Closed};
+    OutRevision = MainDashboard.Snapshot.Revision;
+    return {true, latebrake::MainMenuFocusDestination(Current.Focused)};
+#endif
+}
+
+bool ALatebrakeRaceHUD::TryAdvanceMainMenuFocus(const APawn* InputPawn, int Direction)
+{
+    uint64 IgnoredRevision = 0;
+    const auto Input = SelectFocusedMainMenuCard(InputPawn, IgnoredRevision);
+    if (Input.Destination != latebrake::MenuPage::Closed)
+        MainMenuFocus = latebrake::AdvanceMainMenuFocus(MainMenuFocus, Direction);
+    return Input.Consumed;
 }
 
 void ALatebrakeRaceHUD::DrawHUD()
 {
     Super::DrawHUD();
+    // Publish only a dashboard that was actually drawn in this frame.
+    MainDashboard = {};
+    MainDashboardPawn.Reset();
+    PaintedMenuDock = {};
+    PaintedMenuDockRevision = 0;
+    PaintedMenuDockPawn.Reset();
+    MainMenuFrameSnapshot = {};
+    MainMenuFrameWidth = 0;
+    MainMenuFrameHeight = 0;
     if (!GEngine || !PlayerOwner || !Canvas || !GetWorld())
     {
         SimulationGround.Reset();
@@ -224,6 +321,35 @@ void ALatebrakeRaceHUD::DrawHUD()
         return Value.Left(SafePrefix) + Suffix;
     };
 
+    const auto DrawStatusBadge = [&](const FString& Value, const FLinearColor& Ink,
+        double RowTop, double RowBottom, float TextScale)
+    {
+        UFont* const Font = GEngine->GetSmallFont();
+        const FString Fitted = FitHudText(Value, Font, TextScale);
+        if (Fitted.IsEmpty()) return;
+
+        float TextWidth = 0.f;
+        float TextHeight = 0.f;
+        GetTextSize(Fitted, TextWidth, TextHeight, Font, TextScale);
+        const auto Geometry = latebrake::CalculateHudStatusBadgeGeometry({
+            HorizontalBounds.Left, SafeTextWidth, RowTop, RowBottom,
+            TextWidth, TextHeight, 8.0 * Layout.Scale, 3.0 * Layout.Scale});
+        if (!Geometry.Valid)
+        {
+            // Keep a previously readable status even if the measured font
+            // does not leave enough room for a decorated backplate.
+            DrawText(Fitted, Ink, static_cast<float>(HorizontalBounds.Left),
+                static_cast<float>(RowTop), Font, TextScale);
+            return;
+        }
+        const auto& Plate = Geometry.Backplate;
+        DrawRect(FLinearColor(0.018f, 0.034f, 0.062f, 1.f),
+            static_cast<float>(Plate.X), static_cast<float>(Plate.Y),
+            static_cast<float>(Plate.Width), static_cast<float>(Plate.Height));
+        DrawText(Fitted, Ink, static_cast<float>(Geometry.TextX),
+            static_cast<float>(Geometry.TextY), Font, TextScale);
+    };
+
     const latebrake::RaceProgress& Race = Mode->GetRace();
     const bool bSimulationGroundEligible = !bCompact &&
         Car->GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired &&
@@ -260,6 +386,7 @@ void ALatebrakeRaceHUD::DrawHUD()
                 static_cast<double>(Canvas->SizeY), Layout, bTouchHUD);
         int32 DrawnMenuRows = 0;
         bool bMenuOverflow = false;
+        bool bDashboardDrawn = false;
         const FLinearColor White(0.96f, 0.97f, 1.f);
         const FLinearColor Gold(1.f, 0.73f, 0.17f);
 
@@ -303,9 +430,156 @@ void ALatebrakeRaceHUD::DrawHUD()
             else
             {
                 DrawPinned(bTouchHUD
-                    ? TEXT("UP/DOWN DETAILS | NEXT MENU | SELECT")
-                    : TEXT("TAB CLOSE | PAGE UP/DOWN MENU | UP/DOWN DETAILS | ENTER"),
+                    ? (latebrake::CanActivateMenuPage(Mode->GetMenuPage())
+                        ? TEXT("UP/DOWN DETAILS | NEXT MENU | SELECT")
+                        : TEXT("UP/DOWN DETAILS | NEXT MENU"))
+                    : Mode->GetMenuPage() == latebrake::MenuPage::Main
+                        ? TEXT("TAB CLOSE | PAGE UP/DOWN MENU | ENTER SELECT")
+                    : latebrake::CanActivateMenuPage(Mode->GetMenuPage())
+                        ? TEXT("TAB CLOSE | PAGE UP/DOWN MENU | UP/DOWN DETAILS | ENTER")
+                        : TEXT("TAB CLOSE | PAGE UP/DOWN MENU | UP/DOWN DETAILS"),
                     false);
+            }
+        }
+        // Desktop landing: measured cards share their actual presentation
+        // with pointer hit-testing. Compact screens retain the text menu.
+        const int32 CanvasWidth = Canvas->SizeX;
+        const int32 CanvasHeight = Canvas->SizeY;
+        int32 ViewportWidth = 0;
+        int32 ViewportHeight = 0;
+        PlayerOwner->GetViewportSize(ViewportWidth, ViewportHeight);
+        const auto Readable = latebrake::CalculateHudMenuReadablePanel(
+            CanvasWidth, CanvasHeight, Layout, MenuPlan, SafeTextWidth, true);
+        const uint64 MenuRevision = Mode->GetMenuPresentationRevision();
+        if (MainMenuFocusRevision != MenuRevision || MainMenuFocusPawn.Get() != Car)
+        {
+            MainMenuFocus = 0;
+            MainMenuFocusRevision = MenuRevision;
+            MainMenuFocusPawn = PlayerOwner->GetPawn();
+        }
+        const latebrake::MainMenuDashboardSnapshot Snapshot{
+            true, Mode->GetMenuPage(),
+            PlayerOwner->IsLocalController() && Mode->HasLocalPlayerDriver(),
+            Mode->IsFocusLossGuardActive(), MenuRevision, MainMenuFocus};
+        // Text-only navigation does not require Canvas and viewport to
+        // share pointer units. Only the interactive card geometry does.
+        if (Snapshot.AllowsNavigation() && DrawnMenuRows > 0 &&
+            ViewportWidth > 0 && ViewportHeight > 0)
+        {
+            MainMenuFrameSnapshot = Snapshot;
+            MainMenuFrameWidth = ViewportWidth;
+            MainMenuFrameHeight = ViewportHeight;
+            MainDashboardPawn = PlayerOwner->GetPawn();
+        }
+        const auto Dashboard = latebrake::CalculateMainMenuDashboardLayout(
+            CanvasWidth, CanvasHeight, Layout, MenuPlan, Readable,
+            SafeTextWidth, Y, DrawnMenuRows, bTouchHUD, Mode->GetMenuPage());
+        if (Dashboard.Valid && Snapshot.AllowsNavigation() &&
+            CanvasWidth == ViewportWidth && CanvasHeight == ViewportHeight)
+        {
+            UFont* const Font = GEngine->GetSmallFont();
+            struct CardLabels
+            {
+                FString Title;
+                FString ShortTitle;
+                FString Detail;
+                latebrake::HudButtonCaptionFit TitleFit;
+                latebrake::HudButtonCaptionFit DetailFit;
+            };
+            std::array<CardLabels, latebrake::MainMenuDestinationCount> Labels{};
+            const auto Fit = [&](const latebrake::DesktopMenuMouseRect& Bounds,
+                const FString& Full, const FString& Short, double Preferred)
+            {
+                return latebrake::FitHudButtonCaption(Bounds, Preferred,
+                    0.0, 0.0, 0.0, !Short.IsEmpty(),
+                    [&](bool bShort, double TextScale)
+                    {
+                        float Width = 0.f;
+                        float Height = 0.f;
+                        GetTextSize(bShort ? Short : Full, Width, Height, Font,
+                            static_cast<float>(TextScale));
+                        return latebrake::HudCaptionExtent{Width, Height};
+                    });
+            };
+            bool bAllTitlesFit = Font != nullptr;
+            if (Font)
+            {
+                for (std::size_t Index = 0; Index < Labels.size(); ++Index)
+                {
+                    const auto& Destination = latebrake::MainMenuDestinations[Index];
+                    const auto& Card = Dashboard.Cards[Index];
+                    auto& Label = Labels[Index];
+                    Label.Title = UTF8_TO_TCHAR(Destination.Title);
+                    Label.ShortTitle = UTF8_TO_TCHAR(Destination.ShortTitle);
+                    Label.Detail = UTF8_TO_TCHAR(Destination.Description);
+                    Label.TitleFit = Fit(Card.Title, Label.Title,
+                        Label.ShortTitle, UIScale);
+                    Label.DetailFit = Fit(Card.Description, Label.Detail,
+                        FString(), 0.72 * UIScale);
+                    bAllTitlesFit = bAllTitlesFit && Label.TitleFit.Valid;
+                }
+            }
+            if (bAllTitlesFit)
+            {
+                float PointerX = 0.f;
+                float PointerY = 0.f;
+                const bool bPointerKnown =
+                    PlayerOwner->GetMousePosition(PointerX, PointerY);
+                const auto PanelRect = [&](const auto& Rect, const FLinearColor& Color)
+                {
+                    DrawRect(Color, static_cast<float>(Rect.X),
+                        static_cast<float>(Rect.Y), static_cast<float>(Rect.Width),
+                        static_cast<float>(Rect.Height));
+                };
+                const auto DrawCaption = [&](const FString& Text,
+                    const latebrake::HudButtonCaptionFit& Placement,
+                    const FLinearColor& Color)
+                {
+                    if (Placement.Valid)
+                    {
+                        DrawText(Text, Color, static_cast<float>(Placement.X),
+                            static_cast<float>(Placement.Y), Font,
+                            static_cast<float>(Placement.Scale));
+                    }
+                };
+                PanelRect(Dashboard.Panel, FLinearColor(0.015f, 0.025f, 0.044f, 1.f));
+                const FString Section(TEXT("RACE HQ"));
+                DrawCaption(Section, Fit(Dashboard.Header, Section, FString(),
+                    0.85 * UIScale), Gold);
+                for (std::size_t Index = 0; Index < Labels.size(); ++Index)
+                {
+                    const auto& Card = Dashboard.Cards[Index];
+                    const auto& Label = Labels[Index];
+                    const bool bHovered = bPointerKnown &&
+                        Card.Bounds.Contains(PointerX, PointerY);
+                    const bool bFocused =
+                        static_cast<int>(Index) == Snapshot.Focused;
+                    PanelRect(Card.Bounds,
+                        bFocused ? FLinearColor(0.19f, 0.115f, 0.035f, 1.f) :
+                        bHovered ? FLinearColor(0.078f, 0.12f, 0.16f, 1.f) :
+                            FLinearColor(0.036f, 0.058f, 0.088f, 1.f));
+                    DrawRect(bFocused ? Gold :
+                        FLinearColor(0.35f, 0.47f, 0.62f, 1.f),
+                        static_cast<float>(Card.Bounds.X),
+                        static_cast<float>(Card.Bounds.Y),
+                        (bFocused ? 5.f : 3.f) * UIScale,
+                        static_cast<float>(Card.Bounds.Height));
+                    DrawCaption(Label.TitleFit.ShortCaption ? Label.ShortTitle :
+                        Label.Title, Label.TitleFit, White);
+                    DrawCaption(Label.Detail, Label.DetailFit,
+                        FLinearColor(0.74f, 0.81f, 0.91f, 1.f));
+                    MainDashboard.Rendered[Index] = true;
+                }
+                MainDashboard.Layout = Dashboard;
+                MainDashboard.Snapshot = Snapshot;
+                MainDashboard.Valid = true;
+                MainMenuFrameSnapshot = Snapshot;
+                MainMenuFrameWidth = ViewportWidth;
+                MainMenuFrameHeight = ViewportHeight;
+                MainDashboardPawn = PlayerOwner->GetPawn();
+                DrawnMenuRows += Dashboard.ReservedRows;
+                Y = static_cast<float>(Dashboard.NextDetailY);
+                bDashboardDrawn = true;
             }
         }
         if (!Mode->IsCircuitReadyForGameplay())
@@ -323,23 +597,25 @@ void ALatebrakeRaceHUD::DrawHUD()
         switch (Mode->GetMenuPage())
         {
         case latebrake::MenuPage::Main:
-            MenuLine(TEXT("Offline racing. Select to open Quick Race."));
+            MenuLine(bDashboardDrawn
+                ? TEXT("UP/DOWN OR BROWSE: FOCUS | SELECT: OPEN CARD")
+                : TEXT("Start with Quick Race. Select to open."));
             break;
         case latebrake::MenuPage::QuickRace:
             if (Mode->GetQuickRaceSoloTimeAttackSelection())
             {
-                MenuLine(TEXT("MODE: SOLO TIME ATTACK | 1 LAP | NO RIVAL"), true);
+                MenuLine(TEXT("SOLO TIME ATTACK | 1 LAP | NO RIVAL"), true);
                 MenuLine(TEXT("The existing single-lap timed event and PB record."));
             }
             else
             {
-                MenuLine(TEXT("MODE: CIRCUIT RACE | 3 LAPS | LOCAL RIVAL"), true);
+                MenuLine(TEXT("CIRCUIT RACE | 3 LAPS | 1 LOCAL RIVAL"), true);
                 MenuLine(FString::Printf(TEXT("LOCAL RIVAL: %s (next quick race)"),
                     UTF8_TO_TCHAR(latebrake::RivalDifficultyName(
                         Mode->GetQuickRaceDifficultySelection()))));
             }
             MenuLine(TEXT("BROWSE/N or gamepad Right: ROOKIE / STANDARD / EXPERT / SOLO TIME ATTACK."));
-            MenuLine(TEXT("Select starts choice. Career uses STANDARD; choices not saved."));
+            MenuLine(TEXT("Select to start. Career uses Standard difficulty."));
             break;
         case latebrake::MenuPage::Career:
             MenuLine(FString::Printf(TEXT("Event: %s"), *Mode->GetCareerEventName()));
@@ -655,7 +931,7 @@ void ALatebrakeRaceHUD::DrawHUD()
             if (LapReview.Valid && LapReview.CompletePenaltyAttribution)
             {
                 MenuLine(FString::Printf(
-                    TEXT("%s: %d FEE-FREE / %d PENALIZED LAPS"),
+                    TEXT("%s: %d PENALTY-FREE / %d PENALIZED LAPS"),
                     LapReview.CoversEntireRace ? TEXT("ALL LAPS") : TEXT("RETAINED LAPS"),
                     LapReview.PenaltyFreeLaps, LapReview.PenalizedLaps));
                 if (LapReview.PenalizedLaps > 0)
@@ -665,7 +941,7 @@ void ALatebrakeRaceHUD::DrawHUD()
                         LapReview.RetainedPenaltySeconds,
                         LapReview.LargestPenaltyLap,
                         LapReview.LargestPenaltySeconds));
-                    MenuLine(TEXT("FEE-EXCLUDED CLOCK IS NOT A LAP RECORD."), true);
+                    MenuLine(TEXT("TIME BEFORE PENALTIES IS NOT A LAP RECORD."), true);
                 }
             }
             // Compare the final physical lap against a prior, actually
@@ -674,7 +950,7 @@ void ALatebrakeRaceHUD::DrawHUD()
             if (latebrake::CanAwardFinishedRace(Race) && Measured.Valid)
             {
                 MenuLine(FString::Printf(
-                    TEXT("FINAL LAP %d VS FEE-FREE LAP %d: %+.2fs"),
+                    TEXT("FINAL LAP %d VS PENALTY-FREE LAP %d: %+.2fs"),
                     Measured.LapNumber, Measured.ReferenceLapNumber,
                     Measured.DeltaSeconds), true);
                 MenuLine(FString::Printf(
@@ -740,22 +1016,22 @@ void ALatebrakeRaceHUD::DrawHUD()
             if (CleanPace.Valid)
             {
                 MenuLine(FString::Printf(
-                    TEXT("FEE-FREE LAPS: %d/%d RETAINED"),
+                    TEXT("PENALTY-FREE LAPS: %d/%d RETAINED"),
                     CleanPace.CleanLaps, CleanPace.RetainedLaps), true);
                 MenuLine(FString::Printf(
-                    TEXT("Fastest fee-free lap %d: %.2fs"),
+                    TEXT("Fastest penalty-free lap %d: %.2fs"),
                     CleanPace.FastestLap, CleanPace.FastestSeconds));
                 if (CleanPace.HasVariation && !bCompact)
                 {
                     MenuLine(FString::Printf(
-                        TEXT("Fee-free median %.2fs | median deviation %.2fs"),
+                        TEXT("Penalty-free median %.2fs | median deviation %.2fs"),
                         CleanPace.MedianSeconds,
                         CleanPace.MedianAbsoluteDeviationSeconds));
                 }
                 if (CleanPace.HasAdjacentComparison && !bCompact)
                 {
                     MenuLine(FString::Printf(
-                        TEXT("Fee-free lap %d vs %d: %+.2fs"),
+                        TEXT("Penalty-free lap %d vs %d: %+.2fs"),
                         CleanPace.AdjacentNewerLap, CleanPace.AdjacentOlderLap,
                         CleanPace.AdjacentDeltaSeconds));
                 }
@@ -998,22 +1274,27 @@ void ALatebrakeRaceHUD::DrawHUD()
                     BX + 10.f * UIScale, BY + 12.f * UIScale,
                     GEngine->GetSmallFont(), 0.82f * UIScale);
             }
+            // Input uses precisely these displayed rectangles and actions.
+            // A resize or page change is inert until the new dock is drawn.
+            if (CanvasWidth == ViewportWidth && CanvasHeight == ViewportHeight)
+            {
+                PaintedMenuDock = MouseMenu;
+                PaintedMenuDockActions = MenuAvailability;
+                PaintedMenuDockPawn = PlayerOwner->GetPawn();
+                PaintedMenuDockRevision = Mode->GetMenuPresentationRevision();
+                PaintedMenuDockWidth = ViewportWidth;
+                PaintedMenuDockHeight = ViewportHeight;
+            }
         }
 
         // SAVE failures must stay visible even if every optional menu
         // detail row has already been consumed.
         if (MenuPlan.Valid && Mode->HasProgressSaveError())
         {
-            const FString SaveNotice = FitHudText(
-                bTouchHUD ? TEXT("SAVE FAILED")
-                          : TEXT("WARNING: PROGRESS NOT SAVED"),
-                GEngine->GetSmallFont(), UIScale);
-            if (!SaveNotice.IsEmpty())
-            {
-                DrawText(SaveNotice, Gold, X,
-                    static_cast<float>(MenuPlan.SaveWarningY),
-                    GEngine->GetSmallFont(), UIScale);
-            }
+            DrawStatusBadge(bTouchHUD ? TEXT("SAVE FAILED")
+                : TEXT("WARNING: PROGRESS NOT SAVED"), Gold,
+                MenuPlan.SaveWarningY, FMath::Min(static_cast<double>(Canvas->SizeY),
+                    MenuPlan.SaveWarningY + 22.0 * Layout.Scale), UIScale);
         }
 #if PLATFORM_ANDROID
         const auto Pads = latebrake::CalculateTouchControlLayout(
@@ -1033,7 +1314,10 @@ void ALatebrakeRaceHUD::DrawHUD()
             DrawMenuPad(Pads.Restart, TEXT("UP"));
             DrawMenuPad(Pads.Recover, TEXT("DOWN"));
             DrawMenuPad(Pads.CareerNext, TEXT("NEXT"));
-            DrawMenuPad(Pads.CareerStart, TEXT("SELECT"));
+            if (latebrake::CanActivateMenuPage(Mode->GetMenuPage()))
+            {
+                DrawMenuPad(Pads.CareerStart, TEXT("SELECT"));
+            }
             DrawMenuPad(Pads.MenuBrowse, TEXT("BROWSE"));
             DrawMenuPad(Pads.Pause, TEXT("CLOSE"));
         }
@@ -1056,30 +1340,26 @@ void ALatebrakeRaceHUD::DrawHUD()
     const float Left = static_cast<float>(Layout.Left);
     const float Step = static_cast<float>(Layout.LineHeight);
     float Y = static_cast<float>(Layout.Top);
-    int32 DrawnTelemetryLines = 0;
-
-    // Detailed source-only statistics can exceed a real screen height.
-    // Clip optional rows before the reserved SAVE and FINISH/PAUSE region,
-    // never below the fixed controls or into Android GAS/BRAKE targets.
-    const auto Line = [&](const FString& Content, const FLinearColor& Color, bool bHeading = false)
+    using TelemetryKind = latebrake::HudTelemetryKind;
+    struct PendingLine
     {
-        if (!VerticalPlan.Valid ||
-            DrawnTelemetryLines >= VerticalPlan.MaxTelemetryLines ||
-            Content.IsEmpty())
+        FString Content;
+        FLinearColor Color;
+        bool Heading;
+    };
+    TArray<PendingLine, TInlineAllocator<32>> PendingLines;
+    latebrake::HudTelemetryQueue Priority;
+    // Collect bounded candidates before drawing so late safety guidance
+    // is never crowded out by earlier optional vehicle/pace diagnostics.
+    const auto Line = [&](FString Content, const FLinearColor& Color,
+        bool bHeading = false, TelemetryKind Kind = TelemetryKind::Context)
+    {
+        if (VerticalPlan.Valid && !Content.IsEmpty() &&
+            PendingLines.Num() < latebrake::HudTelemetryCandidateCapacity &&
+            Priority.Add(PendingLines.Num(), Kind))
         {
-            return;
+            PendingLines.Add(PendingLine{MoveTemp(Content), Color, bHeading});
         }
-        UFont* Font = bHeading
-            ? GEngine->GetMediumFont() : GEngine->GetSmallFont();
-        const float TextScale = Scale * (bHeading ? 1.08f : 1.0f);
-        const FString Fitted = FitHudText(Content, Font, TextScale);
-        if (Fitted.IsEmpty())
-        {
-            return;
-        }
-        DrawText(Fitted, Color, Left, Y, Font, TextScale);
-        ++DrawnTelemetryLines;
-        Y += Step;
     };
 
     const bool bTimeAttack = Mode->GetSelectedEvent() == latebrake::EventKind::TimeAttack;
@@ -1092,17 +1372,19 @@ void ALatebrakeRaceHUD::DrawHUD()
         Accent, true);
     if (!Mode->IsCircuitReadyForGameplay())
     {
-        Line(TEXT("TRACK NOT READY - RACE CLOCK AND GATES DISABLED"), Accent);
+        Line(TEXT("TRACK NOT READY - RACE CLOCK AND GATES DISABLED"), Accent, false,
+            TelemetryKind::Blocking);
     }
     else if (!Mode->IsRestartPlacementReady())
     {
         Line(bCompact ? TEXT("RESTART FAILED - RACE DISABLED")
                       : TEXT("RESTART GRID NOT VERIFIED - PRESS RESTART AGAIN"),
-             Accent);
+             Accent, false, TelemetryKind::Blocking);
     }
     else if (!Mode->HasLocalPlayerDriver())
     {
-        Line(TEXT("PLAYER CAR NOT READY - RACE CLOCK FROZEN"), Accent);
+        Line(TEXT("PLAYER CAR NOT READY - RACE CLOCK FROZEN"), Accent, false,
+            TelemetryKind::Blocking);
     }
     // The focus-loss latch can outlive a failed/OS-controlled world pause.
     // Keep the player informed that racing time remains blocked until an
@@ -1111,7 +1393,7 @@ void ALatebrakeRaceHUD::DrawHUD()
     {
         Line(bCompact ? TEXT("FOCUS LOST - RACE SUSPENDED")
                       : TEXT("APP FOCUS LOST - RACE SUSPENDED; RESUME EXPLICITLY"),
-             Accent);
+             Accent, false, TelemetryKind::Blocking);
     }
     Line(Mode->IsCareerRace()
         ? (bCompact ? FString(TEXT("CAREER RACE"))
@@ -1172,7 +1454,8 @@ void ALatebrakeRaceHUD::DrawHUD()
             *BoostStatusText, DisplayBoostCharge * 100.0)
         : FString();
     Line((Car->IsHandbrakeHeld() && !bCompact
-        ? SpeedLine + TEXT(" | HANDBRAKE") : SpeedLine) + NitroLabel, Primary);
+        ? SpeedLine + TEXT(" | HANDBRAKE") : SpeedLine) + NitroLabel, Primary, false,
+        TelemetryKind::Speed);
 
     // Always prioritize authoritative lap/next gate and race clock above
     // optional proximity, wayfinding and driving telemetry on small phones.
@@ -1182,8 +1465,10 @@ void ALatebrakeRaceHUD::DrawHUD()
             Race.GetNextCheckpoint() + 1, Race.GetCheckpointCount())
         : FString::Printf(TEXT("LAP  %d / %d  |  GATE  %d / %d"),
             DisplayLap, Race.GetRequiredLaps(),
-            Race.GetNextCheckpoint() + 1, Race.GetCheckpointCount()), Primary);
-    Line(FString::Printf(TEXT("TIME  %02d:%05.2f"), Minutes, Seconds), Accent, true);
+            Race.GetNextCheckpoint() + 1, Race.GetCheckpointCount()), Primary, false,
+        TelemetryKind::Progress);
+    Line(FString::Printf(TEXT("TIME  %02d:%05.2f"), Minutes, Seconds),
+        Accent, true, TelemetryKind::Clock);
     // Optional, clearly ESTIMATED automatic gearbox telemetry on desktop.
     // Preserve gate/time rows and mobile touch controls as first priority.
     if (!bCompact && !bTouchHUD &&
@@ -1253,11 +1538,9 @@ void ALatebrakeRaceHUD::DrawHUD()
         static_cast<double>(RecoveryHintPosition.Y),
         static_cast<double>(Car->GetSpeedKmH()) / 0.036,
         Car->IsAttemptingForwardDrive(), bRecoveryHintEligible});
-    if (bPossiblyStuck)
-    {
-        Line(bTouchHUD ? TEXT("NO MOTION? TAP RECOVER (+5s)")
-                       : TEXT("NO MOTION? PRESS R TO RECOVER (+5s)"), Accent);
-    }
+    FString UrgentCue = bPossiblyStuck
+        ? FString(bTouchHUD ? TEXT("TAP RECOVER (+5s)")
+                            : TEXT("PRESS R TO RECOVER (+5s)")) : FString();
     // A genuinely guarded race-start sequence. Countdowns take a bounded
     // priority row only when track, physical player and grid are ready.
     // The authoritative clock / gate / physics / rival policies all use
@@ -1268,16 +1551,16 @@ void ALatebrakeRaceHUD::DrawHUD()
         switch (Mode->GetRaceStartPhase())
         {
         case latebrake::RaceStartPhase::Three:
-            Line(TEXT("START LIGHTS  3"), Accent, true);
+            Line(TEXT("START LIGHTS  3"), Accent, true, TelemetryKind::Start);
             break;
         case latebrake::RaceStartPhase::Two:
-            Line(TEXT("START LIGHTS  2"), Accent, true);
+            Line(TEXT("START LIGHTS  2"), Accent, true, TelemetryKind::Start);
             break;
         case latebrake::RaceStartPhase::One:
-            Line(TEXT("START LIGHTS  1"), Accent, true);
+            Line(TEXT("START LIGHTS  1"), Accent, true, TelemetryKind::Start);
             break;
         case latebrake::RaceStartPhase::Go:
-            Line(TEXT("GO!"), Accent, true);
+            Line(TEXT("GO!"), Accent, true, TelemetryKind::Start);
             break;
         default:
             break;
@@ -1699,13 +1982,13 @@ void ALatebrakeRaceHUD::DrawHUD()
             TEXT("RIVAL SEPARATING | %.1fm/s DIRECT RATE"),
             RivalTrend.SeparationChangeMetersPerSecond), Primary);
     }
-    if (WrongWayHint.Update(
-            {WayfindingPosition.X, WayfindingPosition.Y},
-            {WayfindingVelocity.X, WayfindingVelocity.Y},
-            GetWorld()->GetDeltaSeconds(), bWayfindingEligible))
+    const bool bWrongWay = WrongWayHint.Update(
+        {WayfindingPosition.X, WayfindingPosition.Y},
+        {WayfindingVelocity.X, WayfindingVelocity.Y},
+        GetWorld()->GetDeltaSeconds(), bWayfindingEligible);
+    if (bWrongWay)
     {
-        Line(bCompact ? TEXT("WRONG WAY - TURN AROUND")
-                      : TEXT("WRONG WAY - RETURN TO CIRCUIT DIRECTION"), Accent);
+        UrgentCue = TEXT("WRONG WAY - TURN AROUND");
     }
     // A second, independent advisory surfaces sustained off-pavement
     // driving and a bounded nearest-road direction. Its geometry uses
@@ -1718,19 +2001,20 @@ void ALatebrakeRaceHUD::DrawHUD()
     {
         const latebrake::RoadReturnAdvice ToRoad =
             latebrake::AdviseReturnToCircuit(PlanarPosition);
-        if (ToRoad.Valid && ToRoad.OffPavement)
+        if (!bWrongWay && ToRoad.Valid && ToRoad.OffPavement)
         {
             const TCHAR* ReturnDirection =
                 FMath::Abs(ToRoad.UnitDirection.X) >
                     FMath::Abs(ToRoad.UnitDirection.Y)
                     ? (ToRoad.UnitDirection.X >= 0.0 ? TEXT("EAST") : TEXT("WEST"))
                     : (ToRoad.UnitDirection.Y >= 0.0 ? TEXT("NORTH") : TEXT("SOUTH"));
-            Line(FString::Printf(
+            UrgentCue = FString::Printf(
                 bCompact ? TEXT("OFF TRACK | ROAD %.0fm %s")
                          : TEXT("OFF TRACK | NEAREST PAVED ROAD %.0fm %s"),
-                ToRoad.DistanceMeters, ReturnDirection), Accent);
+                ToRoad.DistanceMeters, ReturnDirection);
         }
     }
+    Line(MoveTemp(UrgentCue), Accent, false, TelemetryKind::Urgent);
     // Guidance is projected from the actual next authoritative gate;
     // the direct-line range is NOT a track distance or a scoring shortcut.
     const latebrake::CircuitRouteAdvice RouteAdvice =
@@ -1751,7 +2035,8 @@ void ALatebrakeRaceHUD::DrawHUD()
         Line(FString::Printf(
             bCompact ? TEXT("NEXT GATE %.0fm | %s")
                      : TEXT("DIRECT TO NEXT GATE %.0fm | BEARING %s"),
-            RouteAdvice.DirectDistanceMeters, Hint), Primary);
+            RouteAdvice.DirectDistanceMeters, Hint), Primary, false,
+            TelemetryKind::Navigation);
     }
 
     // Optional compact drift feedback, AFTER authentic lap/clock and
@@ -1849,7 +2134,7 @@ void ALatebrakeRaceHUD::DrawHUD()
         if (GateReference.Valid)
         {
             Line(FString::Printf(
-                TEXT("GATE %d | VS FEE-FREE LAP %d  %+.2fs"),
+                TEXT("GATE %d | VS PENALTY-FREE LAP %d  %+.2fs"),
                 GateReference.GateIndex+1, GateReference.ReferenceLapNumber,
                 GateReference.CumulativeDeltaSeconds),
                 GateReference.CumulativeDeltaSeconds <= 0.0 ? Primary : Accent);
@@ -1858,7 +2143,7 @@ void ALatebrakeRaceHUD::DrawHUD()
                  Race.GetNextCheckpoint()==0)
         {
             const auto& Last = Race.GetMeasuredLapSplits().LastComparison();
-            Line(FString::Printf(TEXT("LAST LAP VS FEE-FREE LAP %d  %+.2fs"),
+            Line(FString::Printf(TEXT("LAST LAP VS PENALTY-FREE LAP %d  %+.2fs"),
                 Last.ReferenceLapNumber, Last.DeltaSeconds),
                 Last.DeltaSeconds <= 0.0 ? Primary : Accent);
         }
@@ -2062,16 +2347,9 @@ void ALatebrakeRaceHUD::DrawHUD()
     // A save failure must remain visible after all racing stats are clipped.
     if (Mode->HasProgressSaveError() && VerticalPlan.Valid)
     {
-        const FString SaveMessage = FitHudText(
-            bTouchHUD ? TEXT("SAVE FAILED - PROGRESS NOT STORED")
-                      : TEXT("WARNING: LOCAL PROGRESS COULD NOT BE SAVED"),
-            GEngine->GetSmallFont(), Scale);
-        if (!SaveMessage.IsEmpty())
-        {
-            DrawText(SaveMessage, Accent, Left,
-                static_cast<float>(VerticalPlan.SaveWarningY),
-                GEngine->GetSmallFont(), Scale);
-        }
+        DrawStatusBadge(bTouchHUD ? TEXT("SAVE FAILED - PROGRESS NOT STORED")
+            : TEXT("WARNING: LOCAL PROGRESS COULD NOT BE SAVED"), Accent,
+            VerticalPlan.SaveWarningY, VerticalPlan.RaceStatusY, Scale);
     }
 
     if (Race.IsFinished())
@@ -2123,38 +2401,44 @@ void ALatebrakeRaceHUD::DrawHUD()
     {
         Line(Mode->GetCareerSelectionFeedback(), Primary);
     }
+    const auto SelectedLines = Priority.Select(latebrake::HudTelemetryMode::Detailed,
+        VerticalPlan.MaxTelemetryLines);
+    latebrake::DrawSelectedHudTelemetry(SelectedLines, [&](int Index)
+    {
+        if (!PendingLines.IsValidIndex(Index)) return false;
+        const auto& Entry = PendingLines[Index];
+        UFont* const Font = Entry.Heading
+            ? GEngine->GetMediumFont() : GEngine->GetSmallFont();
+        const float TextScale = Scale * (Entry.Heading ? 1.08f : 1.0f);
+        const FString Fitted = FitHudText(Entry.Content, Font, TextScale);
+        if (Fitted.IsEmpty()) return false;
+        DrawText(Fitted, Entry.Color, Left, Y, Font, TextScale);
+        Y += Step;
+        return true;
+    });
     // A reserved lower status baseline stays visible even when the
     // bounded telemetry above exhausts every available row.
     if (VerticalPlan.Valid)
     {
-        const float StatusY = static_cast<float>(VerticalPlan.RaceStatusY);
+        const double StatusY = VerticalPlan.RaceStatusY;
+        const double StatusBottom = FMath::Min(
+            VerticalPlan.FooterY, StatusY + Layout.LineHeight);
         if (UGameplayStatics::IsGamePaused(this) ||
             Mode->IsManualRacePauseActive())
         {
-            const FString PauseMessage = FitHudText(
-                bTouchHUD ? TEXT("PAUSED - TAP PAUSE")
-                          : TEXT("PAUSED  -  ESC TO RESUME"),
-                GEngine->GetSmallFont(), Scale);
-            if (!PauseMessage.IsEmpty())
-            {
-                DrawText(PauseMessage, Accent, Left,
-                    StatusY, GEngine->GetSmallFont(), Scale);
-            }
+            DrawStatusBadge(bTouchHUD ? TEXT("PAUSED - TAP PAUSE")
+                : TEXT("PAUSED - ESC / MENU TO RESUME"), Primary,
+                StatusY, StatusBottom, Scale);
         }
         else if (Race.IsFinished())
         {
-            const FString FinishMessage = FitHudText(
-                latebrake::CanAwardFinishedRace(Race)
-                    ? (bTouchHUD ? TEXT("FINISHED - RESTART")
-                                 : TEXT("FINISHED! PRESS T TO RACE AGAIN"))
-                    : (bTouchHUD ? TEXT("INVALID FINISH")
-                                 : TEXT("INVALID FINISH - PRESS T TO RETRY")),
-                GEngine->GetSmallFont(), Scale);
-            if (!FinishMessage.IsEmpty())
-            {
-                DrawText(FinishMessage, Accent, Left, StatusY,
-                    GEngine->GetSmallFont(), Scale);
-            }
+            const bool bRecordable = latebrake::CanAwardFinishedRace(Race);
+            DrawStatusBadge(bRecordable
+                ? (bTouchHUD ? TEXT("FINISHED - TAP RESTART")
+                             : TEXT("FINISHED - T: RACE AGAIN"))
+                : (bTouchHUD ? TEXT("INVALID FINISH - TAP RESTART")
+                             : TEXT("INVALID FINISH - T: RETRY")),
+                bRecordable ? Primary : Accent, StatusY, StatusBottom, Scale);
         }
     }
 
@@ -2359,7 +2643,7 @@ void ALatebrakeRaceHUD::DrawHUD()
     const float FooterScale = Scale * (bCompact ? 0.90f : 0.78f);
     const FString FooterMessage = FitHudText(
         bCompact
-            ? TEXT("W/S GAS  A/D STEER  SPACE BRAKE  T RESTART")
+            ? TEXT("W GAS  S REVERSE  A/D STEER  SPACE BRAKE  TAB MENU")
             : TEXT("W/S DRIVE  A/D STEER  SPACE BRAKE  R RECOVER  T RESTART  C CAMERA  1/2 HANDLING  3/4 QUICK  N/M CAREER  Q/E GARAGE  U/I TUNING"),
         GEngine->GetSmallFont(), FooterScale);
     if (!FooterMessage.IsEmpty())

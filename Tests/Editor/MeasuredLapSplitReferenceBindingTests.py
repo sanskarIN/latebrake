@@ -20,8 +20,8 @@ class MeasuredLapSplitReferenceBindingTests(unittest.TestCase):
         hud=read("Source/Latebrake/Private/UI/LatebrakeRaceHUD.cpp")
         for mark in ("Race.GetMeasuredLapSplits().LatestGate()",
                      "Race.GetMeasuredLapSplits().LastComparison()",
-                     "GATE %d | VS FEE-FREE LAP %d",
-                     "FINAL LAP %d VS FEE-FREE LAP %d",
+                     "GATE %d | VS PENALTY-FREE LAP %d",
+                     "FINAL LAP %d VS PENALTY-FREE LAP %d",
                      "GATES FASTER %d | MATCHED %d | SLOWER %d",
                      "Row.CumulativeDeltaSeconds, Row.IncludedFeeSeconds"):
             self.assertIn(mark,hud)

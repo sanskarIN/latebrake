@@ -1,4 +1,5 @@
 #include "Game/LatebrakeRaceGameMode.h"
+#include "UI/HudMenuMouseControls.h"
 #include "Game/LatebrakePlayerController.h"
 
 #include "Engine/StaticMesh.h"
@@ -1497,6 +1498,16 @@ void ALatebrakeRaceGameMode::ToggleRacePause()
     // must independently freeze racing, checkpoints and driving.
     if (Menu.IsOpen())
     {
+        // Back dismisses a live Garage offer before it can resume driving.
+        // Expired or otherwise invisible offers must not consume Back.
+        if (Menu.Current() == latebrake::MenuPage::Garage &&
+            latebrake::CanEditGarageDuringRace(bCareerRace, Race) &&
+            GaragePurchaseConfirm.Preview(Garage.Snapshot(), FPlatformTime::Seconds()).IsPending())
+        {
+            GaragePurchaseConfirm.Reset();
+            GarageFeedback = TEXT("Purchase offer canceled. Press Q/U/I to preview again.");
+            return;
+        }
         ToggleMenu(); // Also synchronously hides/resets the gantry signal.
         return;
     }
@@ -1547,6 +1558,9 @@ void ALatebrakeRaceGameMode::ToggleRacePause()
 
 void ALatebrakeRaceGameMode::PauseForAppInterruption()
 {
+    // Any card shown before focus loss is stale, even when the race guard
+    // ignores focus transitions while the menu itself is open.
+    Menu.InvalidatePresentation();
     // An open menu intentionally bypasses race suspension. A purchase
     // approval must nevertheless expire on every delivered focus loss.
     // Do this before the race guard can return Ignored.
@@ -1594,9 +1608,27 @@ void ALatebrakeRaceGameMode::MenuPrevious()
     Menu.Previous();
 }
 
+bool ALatebrakeRaceGameMode::NavigateFromMainMenu(
+    latebrake::MenuPage Destination, uint64 PresentedRevision)
+{
+    if (Menu.Current() != latebrake::MenuPage::Main ||
+        Menu.Revision() != PresentedRevision || !HasLocalPlayerDriver() ||
+        IsFocusLossGuardActive() ||
+        Destination <= latebrake::MenuPage::Main ||
+        Destination > latebrake::MenuPage::Profile)
+    {
+        return false;
+    }
+    // A card is navigation only. Starting a race, resuming or changing a
+    // setting still requires the destination page's existing explicit action.
+    GaragePurchaseConfirm.Reset();
+    Menu.Open(Destination);
+    return true;
+}
+
 void ALatebrakeRaceGameMode::MenuActivate()
 {
-    if (!Menu.IsOpen()) return;
+    if (!latebrake::CanActivateMenuPage(Menu.Current())) return;
     GaragePurchaseConfirm.Reset();
     const latebrake::MenuPage Page = Menu.Current();
     if (Page == latebrake::MenuPage::Main)
