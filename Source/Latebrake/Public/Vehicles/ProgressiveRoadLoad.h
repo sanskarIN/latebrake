@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace latebrake
 {
@@ -47,7 +48,8 @@ inline constexpr double RoadLoadSimulationRollingDeceleration = 45.0;
 inline constexpr double RoadLoadOffPavementResistance = 1.45;
 
 inline ProgressiveRoadLoadOutput CalculateProgressiveRoadLoad(
-    ProgressiveRoadLoadSample sample) noexcept
+    ProgressiveRoadLoadSample sample,
+    std::optional<double> qualifiedRollingScale = std::nullopt) noexcept
 {
     if (!std::isfinite(sample.DeltaSeconds) ||
         sample.DeltaSeconds <= 0.0 ||
@@ -60,6 +62,14 @@ inline ProgressiveRoadLoadOutput CalculateProgressiveRoadLoad(
     {
         return {};
     }
+
+    // Only the local Simulation Inspired caller provides a qualified
+    // rolling scale. Ordinary callers retain the existing complete-road
+    // multiplier, including its unchanged Arcade tuning and operation order.
+    if (qualifiedRollingScale &&
+        (sample.ArcadeHandling || !std::isfinite(*qualifiedRollingScale) ||
+         *qualifiedRollingScale < 0.0 || *qualifiedRollingScale > RoadLoadOffPavementResistance))
+        return {};
 
     const double speed = std::hypot(sample.VelocityX, sample.VelocityY);
     if (!std::isfinite(speed) || speed > RoadLoadMaxPlanarSpeed)
@@ -78,8 +88,9 @@ inline ProgressiveRoadLoadOutput CalculateProgressiveRoadLoad(
     const double rollingRamp = std::min(1.0, speed / 250.0);
     const double surface = sample.OffPavement
         ? RoadLoadOffPavementResistance : 1.0;
-    const double demand =
-        surface * (quadratic * speed * speed + rolling * rollingRamp);
+    const double demand = qualifiedRollingScale
+        ? quadratic * speed * speed + *qualifiedRollingScale * rolling * rollingRamp
+        : surface * (quadratic * speed * speed + rolling * rollingRamp);
     // Reserve 20% of the current speed against a one-frame reversal from
     // THIS additional resistance alone. Physics substeps/contact remain
     // the Chaos engine's responsibility.

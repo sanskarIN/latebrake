@@ -26,11 +26,11 @@ class RivalYawRateSteeringBindingTests(unittest.TestCase):
         markers = (
             "Mode->IsRaceStartGreen()",
             "IsRacePhysicsReady()",
-            "latebrake::AnticipateRivalCorner(",
             "latebrake::PlanRivalTurn(",
+            "latebrake::AnticipateRivalCorner(",
             "GripPace.Apply(Command, {",
             "SurfaceDamagePace.Apply(Command, {",
-            "latebrake::YieldRivalToPlayer(SafePassCommand, {",
+            "latebrake::YieldRivalToPlayer(HeadwayCommand, {",
             "FollowingBrakeHold.Apply(",
             "Chassis->GetPhysicsAngularVelocityInRadians()",
             "latebrake::ModerateRivalYawRate(FollowingCommand, {",

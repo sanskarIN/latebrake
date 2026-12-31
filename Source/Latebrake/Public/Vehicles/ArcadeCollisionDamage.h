@@ -66,9 +66,9 @@ public:
         return true;
     }
 
-    bool ObserveImpact(ArcadeImpactSample impact) noexcept
+    static bool QualifiesPhysicalImpact(ArcadeImpactSample impact) noexcept
     {
-        if (!FrameEligible || !impact.DrivingAllowed ||
+        if (!impact.DrivingAllowed ||
             !std::isfinite(impact.NormalImpulseKgCmPerSecond) ||
             impact.NormalImpulseKgCmPerSecond < 0.0 ||
             impact.NormalImpulseKgCmPerSecond > MaxImpulseKgCmPerSecond ||
@@ -79,19 +79,25 @@ public:
             impact.PlanarSpeedCmPerSecond < MinImpactSpeedCmPerSecond ||
             impact.PlanarSpeedCmPerSecond > MaxPlanarSpeedCmPerSecond ||
             !std::isfinite(impact.ContactNormalZ) ||
-            std::abs(impact.ContactNormalZ) > MaxHorizontalContactNormalZ ||
-            Cooldown > 0.0 || Damage >= MaxDamageFraction)
+            std::abs(impact.ContactNormalZ) > MaxHorizontalContactNormalZ)
         {
             return false;
         }
-
         const double impulsePerMass =
             impact.NormalImpulseKgCmPerSecond / impact.ChassisMassKg;
-        if (!std::isfinite(impulsePerMass) ||
-            impulsePerMass < MinImpulsePerMassCmPerSecond)
+        return std::isfinite(impulsePerMass) &&
+            impulsePerMass >= MinImpulsePerMassCmPerSecond;
+    }
+
+    bool ObserveImpact(ArcadeImpactSample impact) noexcept
+    {
+        if (!FrameEligible || Cooldown > 0.0 || Damage >= MaxDamageFraction ||
+            !QualifiesPhysicalImpact(impact))
         {
             return false;
         }
+        const double impulsePerMass =
+            impact.NormalImpulseKgCmPerSecond / impact.ChassisMassKg;
 
         // A real high-speed, predominantly side-on hard collision may
         // weaken subsequent engine drive and lateral arcade stability.

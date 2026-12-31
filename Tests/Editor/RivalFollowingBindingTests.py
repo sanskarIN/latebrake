@@ -34,7 +34,7 @@ class RivalFollowingBindingTests(unittest.TestCase):
             "Velocity.X, Velocity.Y",
             "PlanRivalTurn(",
             "AnticipateRivalCorner(",
-            "YieldRivalToPlayer(SafePassCommand, {",
+            "YieldRivalToPlayer(HeadwayCommand, {",
             "FollowingBrakeHold.Apply(",
             "bPlayerReady, TrafficCommand.Brake && !SafePassCommand.Brake",
             "SafeSpinCommand.Throttle",

@@ -78,11 +78,11 @@ class RaceStartLightsBindingTests(unittest.TestCase):
         self.assertIn("!Mode->IsRaceStartGreen()", gate_tick)
         self.assertLess(
             gate_tick.index("!Mode->IsRaceStartGreen()"),
-            gate_tick.index("MotionTrace.SampleDetailed("))
+            gate_tick.index("MotionTrace.SampleTimedDetailed("))
         self.assertIn("MotionTrace.Reset();", gate_tick)
         self.assertLess(
             gate_tick.index("MotionTrace.Reset();"),
-            gate_tick.index("MotionTrace.SampleDetailed("))
+            gate_tick.index("MotionTrace.SampleTimedDetailed("))
         self.assertLess(
             gate_tick.index("!Mode->IsRaceStartGreen()"),
             gate_tick.index("Mode->RegisterCheckpoint("))

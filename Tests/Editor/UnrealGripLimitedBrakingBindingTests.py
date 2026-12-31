@@ -27,11 +27,12 @@ class UnrealGripLimitedBrakingBindingTests(unittest.TestCase):
         for marker in (
             "BrakeHeat.Observe({",
             "TireCondition.Observe({",
+            "TireGripForces = TireCondition.GripMultiplier();",
             "SurfaceTraction.Observe({",
             "CollisionDamage.LateralGripMultiplier()",
             "latebrake::CalculateGripLimitedBraking({",
             "bServiceBraking, BrakeProfile.HandbrakeActive, bArcade",
-            "TireCondition.GripMultiplier() * GarageGrip",
+            "TireGripForces * GarageGrip",
             "Thermal.Valid ? Thermal.ServiceBrakeMultiplier : 1.0",
             "if (!PhysicalBraking.Valid)",
             "NeutralizeMotionWhenDrivingBlocked();",

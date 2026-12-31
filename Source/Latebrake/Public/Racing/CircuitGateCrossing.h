@@ -21,6 +21,15 @@ inline constexpr double GateLateralHalfWidthCm = 500.0;
 inline constexpr double GateCenterHeightCm = 38.0;
 inline constexpr double GateVerticalHalfHeightCm = 380.0;
 inline constexpr double GateMaxFrameTravelCm = 1200.0;
+inline constexpr double GateMaxObservationSeconds = 0.10;
+
+// A short spatial segment does not prove continuous movement across a
+// stalled frame. Both player and rival traces use the same time admission.
+inline bool HasQualifiedGateFrameTime(double deltaSeconds) noexcept
+{
+    return std::isfinite(deltaSeconds) && deltaSeconds > 0.0 &&
+        deltaSeconds <= GateMaxObservationSeconds;
+}
 
 // Diagnostic reason for a failed or accepted directional crossing. Stable
 // names can be included in actual engine/device QA logs without replacing

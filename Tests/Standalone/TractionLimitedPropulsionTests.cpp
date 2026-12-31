@@ -1,4 +1,5 @@
 #include "Vehicles/TractionLimitedPropulsion.h"
+#include "Vehicles/LongitudinalLoadTransfer.h"
 #include "Vehicles/ArcadeBoostArbitration.h"
 #include "Vehicles/ArcadeSurfaceTraction.h"
 #include "Vehicles/CornerTractionAssist.h"
@@ -108,6 +109,123 @@ int main()
             "constant-force reference integrates consistently at 30/60/120 FPS");
     }
 
+
+    // New live Simulation Inspired adapter: synthesize measured world
+    // velocity samples instead of feeding commanded acceleration into it.
+    const ChassisGroundContactOutput four{true, 4, 1.0, true};
+    const ChassisGroundContactOutput two{true, 2, .45, true};
+    const ChassisGroundContactOutput air{true, 0, 0.0, false};
+    auto sense = [four](double dt, double vx, double vy = 0.0,
+                        double direction = 0.0)
+    {
+        return LongitudinalTransferSample{
+            dt, vx, vy, std::cos(direction), std::sin(direction), four};
+    };
+    for (int hz : {60, 120, 240})
+    {
+        for (double acceleration : {800.0, -1200.0})
+        {
+            const double dt = 1.0 / hz;
+            LongitudinalLoadTransfer sampler;
+            const auto first = sampler.Observe(sense(dt, 3500.0));
+            Require(!first.HasEstimate && first.RearDriveScale == 1.0,
+                "first sample uses the existing contact authority");
+            LongitudinalTransferOutput last;
+            for (int i = 1; i <= hz/2; ++i)
+            {
+                last = sampler.Observe(sense(dt, 3500.0 + acceleration*i*dt));
+                Require(last.HasEstimate && last.RearDriveScale >= 0.0 &&
+                    last.RearDriveScale <= 1.0 &&
+                    Near(last.FrontWeightFraction + last.RearWeightFraction, 1.0),
+                    "estimate conserves total load and does not invent authority");
+            }
+            const double analytical = acceleration*(1.0 - std::exp(-6.0));
+            const double expectedFront = .5 - analytical*TransferBodyHeightCm /
+                (TransferWheelbaseCm*TransferGravityCmPerSecondSquared);
+            Require(Near(last.AccelerationCmPerSecondSquared, analytical, 1.0e-8) &&
+                    Near(last.FrontWeightFraction, expectedFront, 1.0e-10),
+                "fixed acceleration has an analytical matched endpoint at 60/120/240 Hz");
+            if (acceleration > 0.0)
+            {
+                Require(last.FrontWeightFraction < .5 && last.RearDriveScale == 1.0,
+                    "rear loading cannot exceed prior contact traction");
+            }
+            else
+            {
+                Require(last.FrontWeightFraction > .5 && last.RearDriveScale < 1.0,
+                    "front load transfer limits rear traction after deceleration");
+                const double combinedUnloaded = SimulationCombinedGripBudget * 1100.0 *
+                    last.RearDriveScale;
+                auto combined = CalculateTractionLimitedPropulsion({
+                    dt, 1100.0, 1500000.0, 520000.0, 1.0, 1.0, last.RearDriveScale, false});
+                Require(combined.Valid && combined.GripLimited &&
+                    std::abs(combined.ForwardForce) <= combinedUnloaded &&
+                    std::hypot(combined.ForwardForce, 520000.0) <=
+                        SimulationCombinedGripBudget*1100.0,
+                    "measured rear unloading and lateral accounting jointly limit applied motor");
+            }
+        }
+    }
+
+    const double dt = 1.0/60.0;
+    LongitudinalLoadTransfer heading;
+    (void)heading.Observe(sense(dt, 3300.0, 300.0));
+    const auto turned = heading.Observe(sense(dt, 3300.0, 300.0, .2));
+    Require(turned.HasEstimate && Near(turned.AccelerationCmPerSecondSquared, 0.0),
+        "steering without world delta-v cannot fake longitudinal transfer");
+    auto unsupported = sense(dt, 3200.);
+    unsupported.Ground = two;
+    const auto twoCorners = heading.Observe(unsupported);
+    Require(!twoCorners.HasEstimate && twoCorners.RearDriveScale == .45,
+        "partial support falls back to the existing contact cap");
+    Require(!heading.Observe(sense(dt, 3200.0)).HasEstimate,
+        "better contact starts a fresh velocity pair");
+    unsupported.Ground = air;
+    const auto noContact = heading.Observe(unsupported);
+    Require(!noContact.HasEstimate && noContact.RearDriveScale == 0.0,
+        "air cannot supply rear-drive authority");
+    auto invalid = sense(.105, 3200.0);
+    Require(!heading.Observe(invalid).HasEstimate &&
+            !heading.Observe(sense(dt, 3200.0)).HasEstimate,
+        "hitch does not preserve stale motion");
+    const auto impulse = heading.Observe(sense(dt, 3900.0));
+    Require(!impulse.HasEstimate && impulse.RearDriveScale == 1.0,
+        "collision-sized impulse freezes and rebases the estimate");
+    const auto resumed = heading.Observe(sense(dt, 3900.0));
+    Require(resumed.HasEstimate && Near(resumed.AccelerationCmPerSecondSquared, 0.0),
+        "stale pre-collision speed is not differentiated again");
+    Require(!heading.Observe(sense(dt, 3900.0, 0.0, .7)).HasEstimate,
+        "discontinuous heading rebases on the reported geometry");
+    Require(heading.Observe(sense(dt, 3900.0, 0.0, .7)).HasEstimate,
+        "new heading recovers on one credible following sample");
+
+    for (auto member : {&LongitudinalTransferSample::DeltaSeconds,
+             &LongitudinalTransferSample::VelocityXCmPerSecond,
+             &LongitudinalTransferSample::VelocityYCmPerSecond,
+             &LongitudinalTransferSample::ForwardX, &LongitudinalTransferSample::ForwardY})
+    {
+        auto corrupt = sense(dt, 2000.0);
+        corrupt.*member = std::numeric_limits<double>::quiet_NaN();
+        Require(!heading.Observe(corrupt).HasEstimate,
+                "nonfinite measurements cannot generate axle loads");
+    }
+    for (int trial = 0; trial < 120; ++trial)
+    {
+        LongitudinalLoadTransfer current;
+        const double velocity = (trial%2 ? -1.0 : 1.0)*(1000.0+trial*10.0);
+        const double ax = -2100.0 + 35.0*trial;
+        const double headingRadians = trial / 32.0;
+        const double cosYaw = std::cos(headingRadians);
+        const double sinYaw = std::sin(headingRadians);
+        (void)current.Observe(sense(dt, velocity*cosYaw, velocity*sinYaw, headingRadians));
+        const auto frame = current.Observe(sense(
+            dt, (velocity+ax*dt)*cosYaw, (velocity+ax*dt)*sinYaw, headingRadians));
+        Require(frame.HasEstimate && std::isfinite(frame.RearDriveScale) &&
+            frame.RearDriveScale <= 1.0 && frame.RearWeightFraction >= TransferMinimumAxleFraction &&
+            frame.FrontWeightFraction >= TransferMinimumAxleFraction,
+            "signed world sample grid preserves finite bounded fractions");
+    }
+
     for (auto member : {&TractionLimitedPropulsionSample::DeltaSeconds,
              &TractionLimitedPropulsionSample::MassKg,
              &TractionLimitedPropulsionSample::RequestedForwardForce,
@@ -162,13 +280,13 @@ int main()
     ArcadeSurfaceTraction surfaces;
     for (unsigned i = 0; i < 120000; ++i)
     {
-        const double dt = 1.0 / (i % 3 == 0 ? 30.0 : i % 3 == 1 ? 60.0 : 120.0);
+        const double frameSeconds = 1.0 / (i % 3 == 0 ? 30.0 : i % 3 == 1 ? 60.0 : 120.0);
         const double mass = 100.0 + static_cast<double>(i % 14901);
         SuspensionFrame spring;
-        spring.DeltaSeconds = dt; spring.MassKg = mass; spring.PhysicsReady = true;
+        spring.DeltaSeconds = frameSeconds; spring.MassKg = mass; spring.PhysicsReady = true;
         spring.ChassisUpZ = i % 29 == 0 ? -1.0 : 1.0;
         ChassisGroundContactSample coarse;
-        coarse.DeltaSeconds = dt; coarse.PhysicsReady = true;
+        coarse.DeltaSeconds = frameSeconds; coarse.PhysicsReady = true;
         const unsigned mask = (i / 11) % 16;
         for (unsigned c = 0; c < 4; ++c)
         {
@@ -180,9 +298,9 @@ int main()
         const auto springs = CalculateSprungChassis(spring);
         const auto ground = ConstrainGroundContactToSuspension(
             EvaluateChassisGroundContact(coarse), springs);
-        const auto attached = adhesion.Advance(dt, ground,
+        const auto attached = adhesion.Advance(frameSeconds, ground,
             CalculateAxleTractionBudget(ground, springs));
-        const auto road = surfaces.Observe({dt, i % 80 < 40 ? EastX : 0.0, 0.0, true});
+        const auto road = surfaces.Observe({frameSeconds, i % 80 < 40 ? EastX : 0.0, 0.0, true});
         Require(springs.Valid && ground.Valid && attached.Valid && road.Valid,
             "actual spring/contact/axle/reattachment/surface chain accepts fixtures");
         const bool arcade = i % 5 != 0;
@@ -192,7 +310,7 @@ int main()
         const double grip = (0.5 + static_cast<double>(i % 151) / 100.0) *
             road.LateralGripMultiplier;
         const auto lateralForce = CalculateLateralGripForce({
-            dt, lateral, mass, 8.5, grip, 0.0, arcade, false});
+            frameSeconds, lateral, mass, 8.5, grip, 0.0, arcade, false});
         const auto allocation = AllocateArcadeBoost(i % 3 == 0 ? 1.38 : 1.0,
             static_cast<double>(i % 61) / 1000.0, i % 3 == 0);
         const double axle = attached.Axles.RearDriveReady
@@ -200,7 +318,7 @@ int main()
         const float axleGear = static_cast<float>(
             GearAwareMotorPowerFactor(command, forward, 6500.0, arcade) * axle);
         const double base = 1500000.0 * command * road.MotorMultiplier;
-        s = {dt, mass, base * axleGear * (1.0 + allocation.TotalExtra()),
+        s = {frameSeconds, mass, base * axleGear * (1.0 + allocation.TotalExtra()),
             lateralForce.RightForce * attached.Ground.ContactTractionScale,
             grip, attached.Ground.ContactTractionScale, axle, arcade};
         out = CalculateTractionLimitedPropulsion(s);

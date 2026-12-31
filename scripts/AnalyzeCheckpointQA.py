@@ -25,6 +25,7 @@ FIELDS = (
     ("height_miss", "height-miss"),
     ("no_plane", "no-plane"),
     ("invalid_velocity", "invalid-velocity"),
+    ("invalid_frame_time", "invalid-frame-time"),
 )
 # New v0.5.31 Unreal QA logs add an invalid-velocity count. Legacy
 # v0.5.4 samples without this trailing field remain valid and report zero
@@ -32,8 +33,9 @@ FIELDS = (
 PATTERN = re.compile(
     r"\bLatebrake checkpoint=(?P<gate>\d+) "
     + r" ".join(re.escape(label) + rf"=(?P<{field}>\d+)"
-                 for field, label in FIELDS[:-1])
-    + r"(?: invalid-velocity=(?P<invalid_velocity>\d+))?(?=\s|$)"
+                 for field, label in FIELDS[:-2])
+    + r"(?: invalid-velocity=(?P<invalid_velocity>\d+))?"
+    + r"(?: invalid-frame-time=(?P<invalid_frame_time>\d+))?(?=\s|$)"
 )
 
 
@@ -59,12 +61,13 @@ def summarize_log(text: str, require_all_gates: bool = False) -> dict:
             raise QALogError(f"line {line_number}: malformed checkpoint QA summary")
         # A corrupt new-format field must not be mistaken for a harmless
         # omitted legacy column. Reject duplicated counters as well.
-        if (("invalid-velocity=" in line and
-             match.group("invalid_velocity") is None) or
-                line.count("invalid-velocity=") > 1):
-            raise QALogError(
-                f"line {line_number}: malformed invalid-velocity QA column"
-            )
+        for field, label in FIELDS[-2:]:
+            marker = f"{label}="
+            occurrences = line.count(marker)
+            if occurrences != int(match.group(field) is not None):
+                raise QALogError(
+                    f"line {line_number}: malformed {label} QA column"
+                )
 
         gate = int(match.group("gate"))
         if gate not in range(4):

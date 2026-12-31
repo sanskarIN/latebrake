@@ -42,10 +42,8 @@ class RivalGateRunThroughBindingTests(unittest.TestCase):
             "latebrake::YieldRivalToPlayer(",
             "SetAutonomousControls(static_cast<float>(SafeSpinCommand.Throttle)",
         )
-        # The anticipation wrapper is syntactically outside the nested
-        # planner invocation, but remains the returned command's authority.
-        self.assertIn("latebrake::AnticipateRivalCorner(\n        latebrake::PlanRivalTurn(",
-                      tick)
+        # Corner anticipation still consumes the unmodified route pace.
+        self.assertIn("latebrake::AnticipateRivalCorner(\n        RouteCommand,", tick)
         for token in markers:
             self.assertIn(token, tick)
         self.assertLess(tick.index("RivalGateTrace.Sample("),
@@ -54,7 +52,7 @@ class RivalGateRunThroughBindingTests(unittest.TestCase):
                         tick.index("latebrake::RivalGateRunThroughPoint("))
         self.assertLess(tick.index("latebrake::RivalGateRunThroughPoint("),
                         tick.index("latebrake::PlanRivalTurn("))
-        self.assertIn("NextTarget.X, NextTarget.Y, 440.0, false)", tick)
+        self.assertIn("PlannedTarget.X, PlannedTarget.Y, 440.0, false)", tick)
         self.assertNotIn("Route.Observe(", tick)
 
     def test_real_gate_invalid_index_brakes_and_never_aims_at_origin(self):
@@ -94,6 +92,51 @@ class RivalGateRunThroughBindingTests(unittest.TestCase):
         self.assertIn("200000", self.stress)
         self.assertIn("CheckpointMotionTrace", self.stress)
         self.assertIn("RivalGateRunThroughPoint", self.stress)
+
+
+    def test_simulation_gate_reapproach_steers_without_awarding_crossings(self):
+        tick = self.rival.split("void ALatebrakeRivalCar::Tick(", 1)[1]
+        markers = (
+            "RivalGateTrace.Sample(",
+            "Route.ObserveVerifiedGate(",
+            "GateReapproach.Update(",
+            "RivalGateReapproach::LimitReturnPace(",
+            "StraightPassAssist.Apply(Command, PassSample)",
+            "YieldRivalToPlayer(",
+        )
+        self.assertEqual([tick.index(m) for m in markers],
+                         sorted(tick.index(m) for m in markers))
+        self.assertIn("Reapproach.Reapproaching ? Reapproach.Target :", tick)
+        self.assertIn("ELatebrakeHandlingMode::SimulationInspired", tick)
+        self.assertIn("GateReapproach.Reset();", tick)
+
+
+    def test_bend_strategy_is_gated_and_cannot_override_later_authority(self):
+        tick = self.rival.split("void ALatebrakeRivalCar::Tick(", 1)[1]
+        markers = (
+            "Route.ObserveVerifiedGate(",
+            "GateReapproach.Update(",
+            "Player->GetVelocity()",
+            "BendLineStrategy.Update(",
+            "PlanRivalTurn(",
+            "StraightPassAssist.Apply(Command, PassSample)",
+            "YieldRivalToPlayer(",
+        )
+        self.assertEqual([tick.index(m) for m in markers],
+                         sorted(tick.index(m) for m in markers))
+        self.assertIn("StrategyAim.GivesGuidance() && !RouteCommand.Brake", tick)
+        self.assertIn("RouteCommand.Steering = LineSteering.Steering;", tick)
+        self.assertNotIn("RouteCommand.Throttle = LineSteering.Throttle;", tick)
+        self.assertIn("IsRacePhysicsReady(), bPlayerReady", tick)
+        self.assertIn("BendLineStrategy.Reset();", tick)
+        strategy = read("Source/Latebrake/Private/AI/RivalBendLineStrategy.cpp")
+        for marker in ("FleetLanePoseFitsSlab(s.Rival", "ClipWindow(x, dx",
+                       "ClipWindow(y, dy", "PreferenceHoldSeconds"):
+            self.assertIn(marker, strategy)
+        for forbidden in ("GetRace(", "TryRecoverTo", "SetAutonomousControls",
+                          "ObserveRivalVerifiedGate"):
+            self.assertNotIn(forbidden, strategy)
+        self.assertIn("Private/AI/RivalBendLineStrategy.cpp", self.cmake)
 
 
 if __name__ == "__main__":

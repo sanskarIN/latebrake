@@ -34,7 +34,7 @@ class RivalSurfaceDamagePaceBindingTests(unittest.TestCase):
             "GripPace.Apply(Command, {",
             "const bool bOffPavement = GetSurfaceTraction().IsOffPavement();",
             "SurfaceDamagePace.Apply(Command, {",
-            "latebrake::YieldRivalToPlayer(SafePassCommand, {",
+            "latebrake::YieldRivalToPlayer(HeadwayCommand, {",
             "FollowingBrakeHold.Apply(",
             "SetAutonomousControls(static_cast<float>(SafeSpinCommand.Throttle)",
         )

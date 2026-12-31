@@ -1569,7 +1569,8 @@ add_test(NAME RivalDirectionalGate COMMAND
 # The rival may only finish a checkpoint after a forward plane crossing,
 # never when its generic waypoint planner reaches a radial stop distance.
 add_executable(latebrake_rival_gate_run_through_tests
-    RivalGateRunThroughTests.cpp)
+    RivalGateRunThroughTests.cpp
+    ../../Source/Latebrake/Private/AI/RivalBendLineStrategy.cpp)
 target_include_directories(latebrake_rival_gate_run_through_tests PRIVATE
     ../../Source/Latebrake/Public)
 target_compile_features(latebrake_rival_gate_run_through_tests PRIVATE cxx_std_20)
@@ -2758,6 +2759,19 @@ else()
 endif()
 add_test(NAME MeasuredLapSplitReference COMMAND latebrake_measured_lap_split_reference_tests)
 
+# Read-only projection of the issued checkpoint comparison.
+add_executable(latebrake_measured_lap_debrief_tests
+    MeasuredLapDebriefTests.cpp
+    ../../Source/Latebrake/Private/Racing/MeasuredLapDebrief.cpp)
+target_include_directories(latebrake_measured_lap_debrief_tests PRIVATE ../../Source/Latebrake/Public)
+target_compile_features(latebrake_measured_lap_debrief_tests PRIVATE cxx_std_20)
+if(MSVC)
+    target_compile_options(latebrake_measured_lap_debrief_tests PRIVATE /W4 /WX /UNDEBUG)
+else()
+    target_compile_options(latebrake_measured_lap_debrief_tests PRIVATE -Wall -Wextra -Wpedantic -Werror -UNDEBUG)
+endif()
+add_test(NAME MeasuredLapDebrief COMMAND latebrake_measured_lap_debrief_tests)
+
 # Crease-aware render and OBJ shading frames.
 add_latebrake_portable_research_test(OriginalVehicleSurfaceShading)
 
@@ -3056,3 +3070,197 @@ add_latebrake_portable_research_test(ControlsPersistence)
 add_latebrake_portable_research_test(ControlsReliabilityDiagnostics)
 add_latebrake_portable_research_test(ControlsRoutingSafety)
 add_latebrake_portable_research_test(ControlsSystemIntegration)
+
+# Independent proof of service axle receipt and pressure behavior.
+# Link the engine-neutral production translation unit; no Unreal mocks.
+add_latebrake_portable_research_test(SimulationAxleBrakes)
+target_sources(latebrake_research_SimulationAxleBrakes PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationAxleBrakes.cpp)
+
+# Simulation rival pass-return tests link the actual portable policy.
+add_latebrake_portable_research_test(RivalPassReturnStrategy)
+target_sources(latebrake_research_RivalPassReturnStrategy PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalPassReturnStrategy.cpp)
+
+# Portable drivetrain tests run the actual drive-delivery translation unit.
+add_latebrake_portable_research_test(SimulationDriveDelivery)
+target_sources(latebrake_research_SimulationDriveDelivery PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationDriveDelivery.cpp)
+
+# Engine-neutral rival route preview; exercise actual production pacing code.
+add_latebrake_portable_research_test(RivalRoutePacePreview)
+target_sources(latebrake_research_RivalRoutePacePreview PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalRoutePacePreview.cpp)
+
+# Exercise only authored source/projection behavior; the Chaos pawn is separate.
+add_latebrake_portable_research_test(SimulationSurfaceResponse)
+target_sources(latebrake_research_SimulationSurfaceResponse PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationSurfaceResponse.cpp
+    ../../Source/Latebrake/Private/Vehicles/SimulationAxleBrakes.cpp)
+
+# Report actual provider behaviour; no mocks substitute for local headway.
+add_latebrake_portable_research_test(RivalLocalHeadway)
+target_sources(latebrake_research_RivalLocalHeadway PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalLocalHeadway.cpp)
+
+# Modeled thermal network plus real accepted footprint. Neither source
+# imports Unreal, and these tests confer no wheel or measured heat authority.
+add_latebrake_portable_research_test(SimulationTireThermal)
+target_sources(latebrake_research_SimulationTireThermal PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationTireThermal.cpp
+    ../../Source/Latebrake/Private/Vehicles/SimulationSurfaceResponse.cpp)
+
+# Compile the actual measured-lateral-intent provider, never a substitute.
+add_latebrake_portable_research_test(RivalPassIntentArbiter)
+target_sources(latebrake_research_RivalPassIntentArbiter PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalPassIntentArbiter.cpp)
+
+# Test measured front steering authority with the actual production solver.
+add_latebrake_portable_research_test(SimulationSteeringAuthority)
+target_sources(latebrake_research_SimulationSteeringAuthority PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationSteeringAuthority.cpp)
+
+# Portable brake tangent tests link the measured grade adapter.
+add_latebrake_portable_research_test(SimulationBrakeGrade)
+target_sources(latebrake_research_SimulationBrakeGrade PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationBrakeGrade.cpp)
+
+# Run the production authored-bay courtesy provider without Unreal.
+add_latebrake_portable_research_test(RivalPitMergeCourtesy)
+target_sources(latebrake_research_RivalPitMergeCourtesy PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalPitMergeCourtesy.cpp)
+
+# Compile the production opponent-placement continuity gate.
+add_latebrake_portable_research_test(RivalOpponentEpoch)
+target_sources(latebrake_research_RivalOpponentEpoch PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalOpponentEpoch.cpp)
+
+# Direction uses the same admitted rear contact helper as drive delivery.
+add_latebrake_portable_research_test(SimulationDirectionChange)
+target_sources(latebrake_research_SimulationDirectionChange PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationDirectionChange.cpp
+    ../../Source/Latebrake/Private/Vehicles/SimulationDriveDelivery.cpp)
+
+# Compile actual authored shallow road-edge reentry provider.
+add_latebrake_portable_research_test(RivalRoadEdgeReentry)
+target_sources(latebrake_research_RivalRoadEdgeReentry PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalRoadEdgeReentry.cpp)
+
+# Check exact integrated speed authority and real opposite-pedal priority.
+add_latebrake_portable_research_test(SimulationSpeedAuthority)
+target_sources(latebrake_research_SimulationSpeedAuthority PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationSpeedAuthority.cpp
+    ../../Source/Latebrake/Private/Vehicles/SimulationDirectionChange.cpp
+    ../../Source/Latebrake/Private/Vehicles/SimulationDriveDelivery.cpp)
+
+# Check measured local Simulation visit admission and original pit timer.
+add_latebrake_portable_research_test(SimulationPitService)
+target_sources(latebrake_research_SimulationPitService PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationPitService.cpp)
+
+# Compile the real guarded turn transition provider in portable fixtures.
+add_latebrake_portable_research_test(RivalVerifiedTurnHandoff)
+target_sources(latebrake_research_RivalVerifiedTurnHandoff PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalVerifiedTurnHandoff.cpp)
+
+# Exercise actual contact handback with the existing governor and pit provider.
+add_latebrake_portable_research_test(SimulationImpactRecovery)
+target_sources(latebrake_research_SimulationImpactRecovery PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationImpactRecovery.cpp
+    ../../Source/Latebrake/Private/Vehicles/SimulationSpeedAuthority.cpp
+    ../../Source/Latebrake/Private/Vehicles/SimulationPitService.cpp)
+
+# Compile the neutral finish-plane provider without the Unreal runtime.
+add_latebrake_portable_research_test(RivalFinishClearance)
+target_sources(latebrake_research_RivalFinishClearance PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalFinishClearance.cpp)
+
+# Compile the live qualified Arcade/Simulation rival preset bridge.
+add_latebrake_portable_research_test(RivalHandlingBridge)
+target_sources(latebrake_research_RivalHandlingBridge PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalHandlingBridge.cpp)
+
+# Exercise the actual single-rival measured rear courtesy provider.
+add_latebrake_portable_research_test(RivalRearCourtesy)
+target_sources(latebrake_research_RivalRearCourtesy PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalRearCourtesy.cpp)
+
+# Compile measured obstruction history against the same authored slab geometry.
+add_latebrake_portable_research_test(RivalObstructionHistory)
+target_sources(latebrake_research_RivalObstructionHistory PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalObstructionHistory.cpp)
+
+# Verify launch admission against the production provider in the portable suite.
+add_latebrake_portable_research_test(SimulationLaunchAdmission)
+target_sources(latebrake_research_SimulationLaunchAdmission PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationLaunchAdmission.cpp)
+
+# Verify the supplied axle continuity model in the portable suite.
+add_latebrake_portable_research_test(SimulationAxleLoadContinuity)
+target_sources(latebrake_research_SimulationAxleLoadContinuity PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationAxleLoadContinuity.cpp)
+
+# Compile the authored intersection arrival and throttle advisory provider.
+add_latebrake_portable_research_test(RivalJunctionConflictPace)
+target_sources(latebrake_research_RivalJunctionConflictPace PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalJunctionConflictPace.cpp)
+
+# Compile the measured contact handback and original throttle-filter control.
+add_latebrake_portable_research_test(RivalLandingHandback)
+target_sources(latebrake_research_RivalLandingHandback PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalLandingHandback.cpp)
+
+add_latebrake_portable_research_test(SimulationYawSaturation)
+target_sources(latebrake_research_SimulationYawSaturation PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationYawSaturation.cpp
+)
+
+# Compile grid launch metering against the actual two marked starter slots.
+add_latebrake_portable_research_test(RivalGridLaunchExposure)
+target_sources(latebrake_research_RivalGridLaunchExposure PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalGridLaunchExposure.cpp)
+
+add_latebrake_portable_research_test(SimulationPowerReapplication)
+target_sources(latebrake_research_SimulationPowerReapplication PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/SimulationPowerReapplication.cpp
+    ../../Source/Latebrake/Private/Vehicles/SimulationDriveDelivery.cpp
+)
+
+# Compile the verified post-placement alternate corridor strategy.
+add_latebrake_portable_research_test(RivalRecoveryCorridorHandoff)
+target_sources(latebrake_research_RivalRecoveryCorridorHandoff PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalRecoveryCorridorHandoff.cpp)
+
+# Exercise the full measured oncoming corridor and checked live state machine.
+add_latebrake_portable_research_test(RivalOncomingYield)
+target_sources(latebrake_research_RivalOncomingYield PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalOncomingCorridor.cpp
+    ../../Source/Latebrake/Private/AI/RivalOncomingYield.cpp)
+
+# Compile verified gate-to-gate speed history and its optional metering.
+add_latebrake_portable_research_test(RivalObservedSectorPace)
+target_sources(latebrake_research_RivalObservedSectorPace PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalSectorPaceHistory.cpp
+    ../../Source/Latebrake/Private/AI/RivalObservedSectorPace.cpp)
+
+# Compile developer strategy receipts without the Unreal logger or game clock.
+add_latebrake_portable_research_test(RivalStrategyDecisionAudit)
+target_sources(latebrake_research_RivalStrategyDecisionAudit PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalStrategyDecisionAudit.cpp)
+
+# Compile the live leader observation and supplemental closing-gap governor.
+add_latebrake_portable_research_test(RivalLeaderBrakeWave)
+target_sources(latebrake_research_RivalLeaderBrakeWave PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalLeaderDecelerationEvidence.cpp
+    ../../Source/Latebrake/Private/AI/RivalLeaderBrakeWave.cpp)
+
+# Compile measured pit ingress and candidate passing reservation separately from egress.
+add_latebrake_portable_research_test(RivalPitBerthPassReservation)
+target_sources(latebrake_research_RivalPitBerthPassReservation PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalPitBerthEvidence.cpp
+    ../../Source/Latebrake/Private/AI/RivalPitBerthPassReservation.cpp)
+
+# Portable Simulation-only rival starter-slot proof.
+add_latebrake_portable_research_test(RivalGridStartAdmission)
+target_sources(latebrake_research_RivalGridStartAdmission PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalGridStartAdmission.cpp)

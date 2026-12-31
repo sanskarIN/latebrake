@@ -17,6 +17,16 @@ struct BrakeDistanceSample final
     bool Braking = false;
 };
 
+// Observation availability only, never a brake controller or collision verdict.
+enum class BrakeProjectionEvidence
+{
+    NoContinuousSample,
+    AwaitingStableRate,
+    RateChanging,
+    DistanceOutOfRange,
+    Available
+};
+
 class ObservedBrakeDistance final
 {
 public:
@@ -29,6 +39,10 @@ public:
     static constexpr double MaxDecelerationCmPerSecondSquared = 2000.0;
     static constexpr double SmoothingSeconds = 0.22;
     static constexpr double MinimumConfirmedSeconds = 0.12;
+    // Relative variation is a heuristic for this game's advisory, not a
+    // statistical certainty, calibrated safe stopping range, or tire grip.
+    static constexpr double MaximumRelativeRateSpread = 0.20;
+    static constexpr double MaximumRelativeLatestRateOffset = 0.30;
     static constexpr double MaxAdvisoryDistanceMeters = 2000.0;
 
     void Reset() noexcept { Suspend(); }
@@ -40,10 +54,13 @@ public:
         HasPrevious = false;
         PreviousPlanarSpeed = 0.0;
         SmoothedDeceleration = 0.0;
+        RateVariance = 0.0;
         ConfirmedSeconds = 0.0;
         ConsecutivePairs = 0;
+        StablePairs = 0;
         LiveDistanceMeters = 0.0;
         LiveEstimate = false;
+        Evidence = BrakeProjectionEvidence::NoContinuousSample;
     }
 
     bool Observe(const BrakeDistanceSample sample) noexcept
@@ -68,6 +85,7 @@ public:
         {
             PreviousPlanarSpeed = speed;
             HasPrevious = true;
+            Evidence = BrakeProjectionEvidence::AwaitingStableRate;
             return false; // one instantaneous velocity is not deceleration
         }
 
@@ -85,20 +103,43 @@ public:
         if (ConsecutivePairs == 0)
         {
             SmoothedDeceleration = deceleration;
+            RateVariance = 0.0;
         }
         else
         {
-            const double weight = sample.DeltaSeconds /
-                (SmoothingSeconds + sample.DeltaSeconds);
-            SmoothedDeceleration +=
-                weight * (deceleration - SmoothedDeceleration);
+            // Exact exponential weighting for an interval where the
+            // measured deceleration is constant. The variance recurrence
+            // is centered: unlike E[x*x]-E[x]^2 it does not subtract two
+            // near-equal squared rates during steady braking.
+            const double scaledStep = sample.DeltaSeconds / SmoothingSeconds;
+            const double retain = std::exp(-scaledStep);
+            const double weight = -std::expm1(-scaledStep);
+            const double difference = deceleration - SmoothedDeceleration;
+            RateVariance = retain * (RateVariance + weight * difference * difference);
+            SmoothedDeceleration += weight * difference;
         }
         if (ConsecutivePairs < std::numeric_limits<int>::max())
         {
             ++ConsecutivePairs;
         }
-        ConfirmedSeconds = std::min(300.0,
-            ConfirmedSeconds + sample.DeltaSeconds);
+
+        const double spreadLimit = MaximumRelativeRateSpread * SmoothedDeceleration;
+        const bool steady = RateVariance <= spreadLimit * spreadLimit &&
+            std::abs(deceleration - SmoothedDeceleration) <=
+                MaximumRelativeLatestRateOffset * SmoothedDeceleration;
+        if (steady)
+        {
+            ConfirmedSeconds = std::min(300.0, ConfirmedSeconds + sample.DeltaSeconds);
+            if (StablePairs < std::numeric_limits<int>::max())
+                ++StablePairs;
+        }
+        else
+        {
+            // Keep only the admitted rate moments so later stable evidence
+            // can recover; never continue to show the old projection.
+            ConfirmedSeconds = 0.0;
+            StablePairs = 0;
+        }
 
         // v^2 / 2a is only a *current-rate* braking projection. It does not
         // know upcoming corner geometry, impacts, grip changes or latency.
@@ -108,10 +149,14 @@ public:
             meters > MaxAdvisoryDistanceMeters)
         {
             Suspend();
+            Evidence = BrakeProjectionEvidence::DistanceOutOfRange;
             return false;
         }
-        LiveEstimate = ConsecutivePairs >= 3 &&
-            ConfirmedSeconds >= MinimumConfirmedSeconds;
+        LiveEstimate = ConsecutivePairs >= 3 && StablePairs >= 3 &&
+            ConfirmedSeconds + 1.0e-12 >= MinimumConfirmedSeconds;
+        Evidence = !steady ? BrakeProjectionEvidence::RateChanging :
+            LiveEstimate ? BrakeProjectionEvidence::Available :
+            BrakeProjectionEvidence::AwaitingStableRate;
         LiveDistanceMeters = LiveEstimate ? meters : 0.0;
         return true;
     }
@@ -126,14 +171,18 @@ public:
         return LiveEstimate ? SmoothedDeceleration * 0.01 : 0.0;
     }
     int GetConsecutivePairs() const noexcept { return ConsecutivePairs; }
+    BrakeProjectionEvidence GetEvidence() const noexcept { return Evidence; }
 
 private:
     double PreviousPlanarSpeed = 0.0;
     double SmoothedDeceleration = 0.0;
+    double RateVariance = 0.0;
     double ConfirmedSeconds = 0.0;
     double LiveDistanceMeters = 0.0;
     int ConsecutivePairs = 0;
+    int StablePairs = 0;
     bool HasPrevious = false;
     bool LiveEstimate = false;
+    BrakeProjectionEvidence Evidence = BrakeProjectionEvidence::NoContinuousSample;
 };
 } // namespace latebrake

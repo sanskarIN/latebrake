@@ -59,7 +59,7 @@ class ManualRacePauseBindingTests(unittest.TestCase):
     def test_unreal_checkpoint_and_rival_observe_fallback_gate(self):
         self.assertIn("Mode->IsManualRacePauseActive()", self.checkpoint)
         self.assertLess(self.checkpoint.index("Mode->IsManualRacePauseActive()"),
-                        self.checkpoint.index("MotionTrace.SampleDetailed("))
+                        self.checkpoint.index("MotionTrace.SampleTimedDetailed("))
         self.assertLess(self.checkpoint.index("Mode->IsManualRacePauseActive()"),
                         self.checkpoint.index("Mode->RegisterCheckpoint("))
         tick = body(self.rival, "ALatebrakeRivalCar", "Tick")

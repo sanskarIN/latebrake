@@ -1,4 +1,6 @@
 #include "AI/RivalRouteProgress.h"
+#include "AI/RivalRejoinPace.h"
+#include "AI/SingleRivalRecoverySelection.h"
 
 #include <cmath>
 #include <cstdlib>

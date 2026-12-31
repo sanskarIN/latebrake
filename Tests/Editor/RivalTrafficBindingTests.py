@@ -27,7 +27,7 @@ class RivalTrafficBindingTests(unittest.TestCase):
             "IsValid(Player) && Player->IsRacePhysicsReady()",
             "Player->GetActorLocation()",
             "Player->GetVelocity()",
-            "YieldRivalToPlayer(SafePassCommand, {",
+            "YieldRivalToPlayer(HeadwayCommand, {",
             "Position.X, Position.Y, Heading, FlatSpeed",
             "PlayerVelocity.X, PlayerVelocity.Y, bPlayerReady",
             "TrafficCommand.Brake",
@@ -44,11 +44,13 @@ class RivalTrafficBindingTests(unittest.TestCase):
     def test_braking_authority_is_shared_with_real_corner_forecast(self):
         forecast = self.source.index(
             "const latebrake::RivalCornerBrakeResult BrakeForecast =")
-        passed = self.source.index(
-            "BrakeForecast.SafeDecelerationCmPerSecondSquared")
+        preview = self.source.index("RoutePacePreview.Apply(Command, {", forecast)
         traffic = self.source.index(
-            "latebrake::YieldRivalToPlayer(SafePassCommand, {")
-        self.assertLess(forecast, traffic)
+            "latebrake::YieldRivalToPlayer(HeadwayCommand, {", preview)
+        passed = self.source.index(
+            "BrakeForecast.SafeDecelerationCmPerSecondSquared", traffic)
+        self.assertLess(forecast, preview)
+        self.assertLess(preview, traffic)
         self.assertLess(traffic, passed)
         self.assertIn("!std::isfinite(sample.QualifiedBrakeDecelerationCmPerSecondSquared)", self.policy)
         self.assertIn("sample.QualifiedBrakeDecelerationCmPerSecondSquared < 1.0", self.policy)

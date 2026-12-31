@@ -33,10 +33,10 @@ class UnrealSpeedAwareYawTorqueBindingTests(unittest.TestCase):
             "static_cast<double>(LongitudinalSpeed)",
             "static_cast<double>(AngularVelocity.Z)",
             "static_cast<double>(AssistedSteering)",
-            "bArcade, Surface.OffPavement",
+            "bArcade, !bUseSimulationSteering && Surface.OffPavement",
             "if (!PlannedYaw.Valid)",
             "NeutralizeMotionWhenDrivingBlocked();",
-            "static_cast<float>(PlannedYaw.TorqueZ)",
+            "static_cast<float>(PlannedYaw.TorqueZ * SteeringBudgetFactor)",
             "Chassis->AddTorqueInRadians(FVector(",
             "TurnTorque * ContactTractionScale",
         ):

@@ -72,6 +72,18 @@ class ObservedBrakeDistanceBindingTests(unittest.TestCase):
                         live.index('TEXT("BRAKE DIST EST %.0f m'))
         self.assertIn("Mode->UsesMilesPerHour()", live)
 
+    def test_projection_reacquires_only_a_steady_measured_rate(self):
+        for token in (
+            "RateVariance = retain * (RateVariance + weight * difference * difference)",
+            "std::expm1(-scaledStep)", "StablePairs >= 3",
+            "MaximumRelativeRateSpread", "MaximumRelativeLatestRateOffset",
+            "BrakeProjectionEvidence::RateChanging", "ConfirmedSeconds = 0.0;",
+        ):
+            self.assertIn(token, self.policy)
+        self.assertIn("Car->GetObservedBrakeDistance().HasLiveEstimate()", self.hud)
+        self.assertNotIn("BrakeProjectionEvidence", self.pawn)
+        self.assertNotIn("UpdateVehiclePhysics(", self.policy)
+
     def test_math_policy_rejects_bad_data_and_keeps_authority_read_only(self):
         for required in (
             "std::isfinite(sample.DeltaSeconds)",

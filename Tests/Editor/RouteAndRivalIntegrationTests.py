@@ -48,8 +48,8 @@ class RouteAndRivalIntegrationTests(unittest.TestCase):
                        "SetAutonomousControls("):
             self.assertIn(marker, self.rival)
         self.assertLess(tick.index("latebrake::PlanRivalTurn("),
-                        tick.index("latebrake::YieldRivalToPlayer(SafePassCommand, {"))
-        self.assertLess(tick.index("latebrake::YieldRivalToPlayer(SafePassCommand, {"),
+                        tick.index("latebrake::YieldRivalToPlayer(HeadwayCommand, {"))
+        self.assertLess(tick.index("latebrake::YieldRivalToPlayer(HeadwayCommand, {"),
                         tick.index("FollowingBrakeHold.Apply("))
         self.assertLess(tick.index("FollowingBrakeHold.Apply("),
                         tick.index("SetAutonomousControls(static_cast<float>(SafeSpinCommand.Throttle)"))

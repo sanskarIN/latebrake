@@ -94,7 +94,7 @@ class UnrealChassisGroundContactBindingTests(unittest.TestCase):
 
     def test_pit_service_requires_fully_supported_settled_chassis(self):
         tick = PAWN.split("void ALatebrakeCarPawn::Tick(", 1)[1]
-        service = tick.split("if (PitService.Observe({", 1)[1].split(
+        service = tick.split("PitServiceObservation PitSample{", 1)[1].split(
             "CollisionDamage.RepairAtPit();", 1)[0]
         self.assertIn("latebrake::HasStablePitGroundSupport(", service)
         self.assertIn(

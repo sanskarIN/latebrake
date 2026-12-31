@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Racing/CircuitGateCrossing.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -27,7 +29,7 @@ public:
     static constexpr double NoApproachRecoverSeconds = 8.0;
     static constexpr double MeaningfulApproachCm = 260.0;
     static constexpr double NoApproachMinSpeedCmPerSecond = 450.0;
-    static constexpr double NoApproachMaxFrameSeconds = 0.10;
+    static constexpr double NoApproachMaxFrameSeconds = GateMaxObservationSeconds;
     static constexpr double MaxQualifiedWaypointDistanceCm = 50000.0;
 
     // Shared by the production actor BEFORE sampling its directional
@@ -36,8 +38,7 @@ public:
     // contiguous physics observation. No engine or heap dependencies.
     static bool HasQualifiedFrameTime(double deltaSeconds) noexcept
     {
-        return std::isfinite(deltaSeconds) && deltaSeconds > 0.0 &&
-            deltaSeconds <= NoApproachMaxFrameSeconds;
+        return HasQualifiedGateFrameTime(deltaSeconds);
     }
 
     explicit RivalRouteProgress(int waypointCount = 4, int requiredLaps = 3) noexcept
@@ -76,6 +77,20 @@ public:
     {
         StationarySeconds = 0.0;
         ResetApproachWindow();
+    }
+
+    // The live caller can keep expensive projected occupancy out of
+    // normal ticks. This is a conservative lookahead, not an attempt:
+    // a verified gate, real approach, or traffic can still cancel it.
+    bool MayRequestRecoveryOnNextFrame(double deltaSeconds) const noexcept
+    {
+        if (RecoveryPending || IsFinished() || Recoveries >= MaxRecoveries ||
+            !HasQualifiedFrameTime(deltaSeconds))
+        {
+            return false;
+        }
+        return StationarySeconds + deltaSeconds >= 8.0 - 1.0e-9 ||
+            NoApproachSeconds + deltaSeconds >= NoApproachRecoverSeconds - 1.0e-9;
     }
 
     // Legacy distance-only route telemetry is retained for portable
@@ -215,6 +230,13 @@ private:
         {
             StationarySeconds = 0.0;
             ResetApproachWindow();
+            // An unavailable or occupied landing is not an engine
+            // attempt. Do not allocate a budget slot or a pending result;
+            // require another fresh observation window before retry.
+            if (!permitsRecoveryRequest)
+            {
+                return {};
+            }
             // The telemetry counter and the actual teleport request must
             // never diverge. Once the finite budget is exhausted the rival
             // remains stopped instead of receiving free untracked recoveries.

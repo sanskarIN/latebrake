@@ -7,6 +7,7 @@
 #include "UI/TouchPitHold.h"
 #include "Racing/DrivingSessionStats.h"
 #include "Racing/RacePitService.h"
+#include "Vehicles/SimulationPitService.h"
 #include "Racing/DriftComboMeter.h"
 #include "Racing/VehicleGForceMeter.h"
 #include "Racing/ChassisSlipAngleMeter.h"
@@ -18,9 +19,24 @@
 #include "Vehicles/CornerLookAheadCamera.h"
 #include "Vehicles/ChaseCameraTransition.h"
 #include "Vehicles/ArcadeTireCondition.h"
+#include "Vehicles/TransientLateralGrip.h"
 #include "Vehicles/ArcadeBrakeHeat.h"
 #include "Vehicles/ArcadeEngineHeat.h"
 #include "Vehicles/AutomaticTransmission.h"
+#include "Vehicles/LongitudinalLoadTransfer.h"
+#include "Vehicles/SimulationAxleLoadContinuity.h"
+#include "Vehicles/SimulationAxleBrakes.h"
+#include "Vehicles/SimulationDriveDelivery.h"
+#include "Vehicles/SimulationPowerReapplication.h"
+#include "Vehicles/SimulationLaunchAdmission.h"
+#include "Vehicles/SimulationImpactRecovery.h"
+#include "Vehicles/SimulationDirectionChange.h"
+#include "Vehicles/SimulationSpeedAuthority.h"
+#include "Vehicles/SimulationSurfaceResponse.h"
+#include "Vehicles/SimulationTireThermal.h"
+#include "Vehicles/SimulationSteeringAuthority.h"
+#include "Vehicles/SimulationYawSaturation.h"
+#include "Vehicles/SimulationBrakeGrade.h"
 #include "Vehicles/ChassisContactReadout.h"
 #include "Vehicles/ArcadeCollisionDamage.h"
 #include "Vehicles/ArcadeSurfaceTraction.h"
@@ -74,7 +90,7 @@ public:
     float GetForwardSpeedKmH() const;
     const latebrake::DrivingSessionStats& GetDrivingStats() const { return DrivingStats; }
     latebrake::CameraView GetCameraView() const noexcept { return CameraViews.Current(); }
-    void ResetDrivingStats() { LookBackReleased(); ResetSpeedCameraFov(); ResetCornerCameraYaw(); DrivingStats.Reset(); DriftMeter.Reset(); GForceMeter.Reset(); SlipAngleMeter.Reset(); SpinAssist.Reset(); TireCondition.Reset(); BrakeHeat.Reset(); EngineHeat.Reset(); CollisionDamage.Reset(); SurfaceTraction.Reset(); Transmission.Reset(); LastGroundContact = {}; BrakeDistance.Reset(); NitroBoost.Reset(); PitService.Reset(); bPitServiceHeld = false; TouchPit.Clear(); CurrentNitroSpeedCapScale = 1.f; SlipstreamBoost.Reset(); CurrentDraftAppliedFraction = 0.f; WheelMotion.Reset(); ApplyWheelVisualPose(); }
+    void ResetDrivingStats() { LookBackReleased(); ResetSpeedCameraFov(); ResetCornerCameraYaw(); DrivingStats.Reset(); DriftMeter.Reset(); GForceMeter.Reset(); SlipAngleMeter.Reset(); SpinAssist.Reset(); LateralGripResponse.Suspend(); TireCondition.Reset(); BrakeHeat.Reset(); EngineHeat.Reset(); CollisionDamage.Reset(); SurfaceTraction.Reset(); SimulationSurface.Reset(); TireThermal.Reset(); SteeringGripController.Reset(); YawSaturation.Suspend(); BrakeGradeController.Reset(); Transmission.Reset(); SimulationDrive.Reset(); PowerReapplication.Suspend(); LaunchAdmission.Reset(); ImpactRecovery.Reset(); DirectionChange.Suspend(); SpeedAuthority.Suspend(); LastGroundContact = {}; BrakeDistance.Reset(); SimulationBrakes.Reset(); SimulationAxleLoad.Reset(); NitroBoost.Reset(); PitService.Reset(); SimulationPit.Reset(); bPitServiceHeld = false; TouchPit.Clear(); CurrentNitroSpeedCapScale = 1.f; SlipstreamBoost.Reset(); CurrentDraftAppliedFraction = 0.f; WheelMotion.Reset(); ApplyWheelVisualPose(); }
     const latebrake::DriftComboMeter& GetDriftMeter() const { return DriftMeter; }
     const latebrake::VehicleGForceMeter& GetVehicleGForceMeter() const { return GForceMeter; }
     const latebrake::ChassisSlipAngleMeter& GetChassisSlipAngleMeter() const { return SlipAngleMeter; }
@@ -137,6 +153,28 @@ public:
     void RecoverTo(const FVector& Position, const FRotator& Rotation);
 
 protected:
+    // The rival can mirror the live local preset without possessing input.
+    void SelectArcade();
+    void SelectSimulation();
+
+    // Clear only the filtered autonomous axes. No driver, chassis or meter reset.
+    void ClearAutonomousAxisSmoothing() noexcept
+    {
+        SmoothedThrottle = 0.f;
+        SmoothedSteering = 0.f;
+    }
+
+    // An optional autonomous forward cap must also constrain the existing
+    // filtered throttle before a base physics tick. Never touch steering,
+    // reverse demand, input selection or player controller state.
+    void CapAutonomousForwardThrottleHistory(float Ceiling) noexcept
+    {
+        if (Ceiling >= 0.f && Ceiling < 1.f && SmoothedThrottle > Ceiling)
+        {
+            SmoothedThrottle = Ceiling;
+        }
+    }
+
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Vehicle")
     TObjectPtr<UStaticMeshComponent> Chassis;
 
@@ -276,8 +314,6 @@ private:
     void UnlockGarageVehicle();
     void UpgradeGarageEngine();
     void UpgradeGarageGrip();
-    void SelectArcade();
-    void SelectSimulation();
 
     FDelegateHandle BackgroundInputHandle;
     FDelegateHandle DeactivatedInputHandle;
@@ -310,9 +346,24 @@ private:
     latebrake::ChassisSlipAngleMeter SlipAngleMeter;
     latebrake::HumanSpinAssistMeter SpinAssist;
     latebrake::ArcadeTireCondition TireCondition;
+    latebrake::TransientLateralGrip LateralGripResponse;
     latebrake::ArcadeBrakeHeat BrakeHeat;
     latebrake::ArcadeEngineHeat EngineHeat;
     latebrake::AutomaticTransmission Transmission;
+    latebrake::LongitudinalLoadTransfer LongitudinalTransfer;
+    latebrake::SimulationAxleLoadContinuity SimulationAxleLoad;
+    latebrake::SimulationAxleBrakes SimulationBrakes;
+    latebrake::SimulationDriveDelivery SimulationDrive;
+    latebrake::SimulationPowerReapplication PowerReapplication;
+    latebrake::SimulationLaunchAdmission LaunchAdmission;
+    latebrake::SimulationImpactRecovery ImpactRecovery;
+    latebrake::SimulationDirectionChange DirectionChange;
+    latebrake::SimulationSpeedAuthority SpeedAuthority;
+    latebrake::SimulationSurfaceResponse SimulationSurface;
+    latebrake::SimulationTireThermal TireThermal;
+    latebrake::SimulationSteeringAuthority SteeringGripController;
+    latebrake::SimulationYawSaturation YawSaturation;
+    latebrake::SimulationBrakeGrade BrakeGradeController;
     latebrake::ChassisGroundContactOutput LastGroundContact{};
     latebrake::ArcadeCollisionDamage CollisionDamage;
     double LastQualifiedPlanarSpeedCmPerSecond = 0.0;
@@ -320,6 +371,7 @@ private:
     latebrake::ObservedBrakeDistance BrakeDistance;
     latebrake::ArcadeNitroBoost NitroBoost;
     latebrake::RacePitService PitService;
+    latebrake::SimulationPitService SimulationPit;
     latebrake::SlipstreamDraftBoost SlipstreamBoost;
     latebrake::WheelVisualMotion WheelMotion;
     latebrake::TouchDriveState TouchDrive;

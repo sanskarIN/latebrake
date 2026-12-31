@@ -16,7 +16,7 @@ class GateDiagnosticCounters final
 {
 public:
     static constexpr std::size_t TraceCategories =
-        static_cast<std::size_t>(CheckpointTraceDecision::GateRejected) + 1U;
+        static_cast<std::size_t>(CheckpointTraceDecision::InvalidFrameTime) + 1U;
     static constexpr std::size_t GateCategories =
         static_cast<std::size_t>(CircuitGateDecision::OutsideVerticalCorridor) + 1U;
 

@@ -30,6 +30,11 @@ struct AutomaticTransmissionState final
     int EstimatedRpm = 0; // calculated from chassis speed, NOT a measured engine
     double PropulsionFactor = 0.0;
     bool Shifting = false;
+    // Selector-derived timing for this tick, not measured clutch pressure.
+    // The local Simulation drivetrain may budget only the portion after
+    // this leading open interval. Legacy selector consumers ignore it.
+    bool HasShiftInterval = false;
+    double ShiftOpenSeconds = 0.0;
 };
 
 class AutomaticTransmission final
@@ -86,6 +91,8 @@ public:
         const bool directionOpposed =
             (wantsReverse && speed > DirectionChangeThresholdCmPerSecond) ||
             (wantsForward && speed < -DirectionChangeThresholdCmPerSecond);
+        const int gearAtEntry = Gear;
+        const double openAtEntry = ShiftRemaining;
         if (ShiftRemaining > 0.0)
         {
             ShiftRemaining = std::max(0.0,
@@ -159,7 +166,14 @@ public:
             propulsion *= 1.0 - 0.08 * bandEnd;
             if (shifting) propulsion *= 0.22;
         }
-        Last = {true, Gear, estimatedRpm, propulsion, shifting};
+        // An entirely new shift owns the whole current tick, preserving
+        // the existing selector/propulsion decision. Otherwise only the
+        // observed interval left on the old timer precedes the drive tail.
+        // Do not decrement, restart, or predict gear selection using this
+        // receipt: it reports the timer the selector already used.
+        const double open = Gear != gearAtEntry || shifting
+            ? sample.DeltaSeconds : std::min(sample.DeltaSeconds, openAtEntry);
+        Last = {true, Gear, estimatedRpm, propulsion, shifting, true, open};
         return Last;
     }
 

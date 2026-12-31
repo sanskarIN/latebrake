@@ -27,6 +27,21 @@ public:
         return !HasSession || revision != SessionRevision;
     }
 
+    CheckpointTraceResult SampleTimedDetailed(
+        int gateIndex, std::uint64_t teleportGeneration,
+        std::uint64_t sessionRevision, double deltaSeconds,
+        CircuitGateSample position, double velocityX, double velocityY) noexcept
+    {
+        if (!HasQualifiedGateFrameTime(deltaSeconds))
+        {
+            Reset();
+            return {CheckpointTraceDecision::InvalidFrameTime,
+                    CircuitGateDecision::NoForwardPlaneCrossing};
+        }
+        return SampleDetailed(gateIndex, teleportGeneration, sessionRevision,
+                              position, velocityX, velocityY);
+    }
+
     CheckpointTraceResult SampleDetailed(
         int gateIndex, std::uint64_t teleportGeneration,
         std::uint64_t sessionRevision, CircuitGateSample position,
