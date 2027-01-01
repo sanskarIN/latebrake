@@ -317,7 +317,10 @@ public:
     void Suspend() noexcept
     {
         HasPrevious = false;
-        ++SegmentOrdinal;
+        if (SegmentOrdinal < std::numeric_limits<int>::max())
+        {
+            ++SegmentOrdinal;
+        }
     }
 
     ReplayRecordDecision Observe(
@@ -330,7 +333,7 @@ public:
         ReplayRecordDecision result;
         if (!decision.Accepted || !motion.Valid)
         {
-            ++Stats.Rejected;
+            Stats.Rejected = SaturatingIncrement(Stats.Rejected);
             result.Status = ReplayFrameStatus::InvalidNativeSource;
             return result;
         }
@@ -338,12 +341,15 @@ public:
             (LastSession != frame.Identity.SessionToken ||
              LastActor != frame.Identity.ActorToken))
         {
-            Stats.IdentityChanges =
+            const std::uint64_t nextIdentityChanges =
                 SaturatingIncrement(Stats.IdentityChanges);
+            const std::uint64_t receivedSoFar = Stats.Received;
             if (!Settings.RetainOnSegmentReset)
             {
                 Reset();
+                Stats.Received = receivedSoFar;
             }
+            Stats.IdentityChanges = nextIdentityChanges;
             Suspend();
             result.NewSegment = true;
             result.Status = ReplayFrameStatus::SessionReset;
@@ -398,8 +404,11 @@ public:
                 result.Status = ReplayFrameStatus::DuplicateFrame;
                 return result;
             }
-            Stats.LargestAcceptedFrameDeltaSeconds = std::max(
-                Stats.LargestAcceptedFrameDeltaSeconds, dt);
+            else
+            {
+                Stats.LargestAcceptedFrameDeltaSeconds = std::max(
+                    Stats.LargestAcceptedFrameDeltaSeconds, dt);
+            }
         }
         const int limit = Settings.MaximumStoredSamples;
         const bool full = Count == limit;
