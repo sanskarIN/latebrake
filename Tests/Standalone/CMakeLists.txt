@@ -3270,3 +3270,9 @@ target_sources(latebrake_research_RivalGridStartAdmission PRIVATE
 add_latebrake_portable_research_test(VehicleTractionStabilitySolver)
 target_sources(latebrake_research_VehicleTractionStabilitySolver PRIVATE
     ../../Source/Latebrake/Private/Vehicles/VehicleTractionStabilitySolver.cpp)
+
+# Deterministic grip/grade-aware corner braking, track-limit clamping,
+# collision-risk overtake arbitration, and unstable-state recovery.
+add_latebrake_portable_research_test(RivalRacecraftPlanner)
+target_sources(latebrake_research_RivalRacecraftPlanner PRIVATE
+    ../../Source/Latebrake/Private/AI/RivalRacecraftPlanner.cpp)
