@@ -3276,3 +3276,8 @@ target_sources(latebrake_research_VehicleTractionStabilitySolver PRIVATE
 add_latebrake_portable_research_test(RivalRacecraftPlanner)
 target_sources(latebrake_research_RivalRacecraftPlanner PRIVATE
     ../../Source/Latebrake/Private/AI/RivalRacecraftPlanner.cpp)
+
+# Replay discontinuity/session-reset accounting and race progression reliability.
+add_latebrake_portable_research_test(TelemetryReplayReliability)
+target_sources(latebrake_research_TelemetryReplayReliability PRIVATE
+    ../../Source/Latebrake/Private/Racing/RaceProgress.cpp)
