@@ -3264,3 +3264,9 @@ target_sources(latebrake_research_RivalPitBerthPassReservation PRIVATE
 add_latebrake_portable_research_test(RivalGridStartAdmission)
 target_sources(latebrake_research_RivalGridStartAdmission PRIVATE
     ../../Source/Latebrake/Private/AI/RivalGridStartAdmission.cpp)
+
+# Coupled longitudinal/lateral friction-circle, weight-transfer, surface-blend,
+# and reverse/neutral transmission interlock verification.
+add_latebrake_portable_research_test(VehicleTractionStabilitySolver)
+target_sources(latebrake_research_VehicleTractionStabilitySolver PRIVATE
+    ../../Source/Latebrake/Private/Vehicles/VehicleTractionStabilitySolver.cpp)
