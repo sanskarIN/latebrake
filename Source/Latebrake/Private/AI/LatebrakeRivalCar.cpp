@@ -467,16 +467,79 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
     const ALatebrakeCarPawn* Player = Cast<ALatebrakeCarPawn>(
         UGameplayStatics::GetPlayerPawn(this, 0));
     const bool bPlayerReady = IsValid(Player) && Player->IsRacePhysicsReady();
+    const bool bQualifiedLocalDriver = bPlayerReady && Player != this &&
+        Player->IsLocallyControlled();
+    const uint64 ObservedPlayerActor =
+        bPlayerReady ? static_cast<uint64>(Player->GetUniqueID()) + 1 : 0;
+    const uint64 ObservedPlayerPlacement =
+        bPlayerReady ? Player->GetTeleportRevision() : 0;
+    const auto HandlingTransition = HandlingBridge.Observe({
+        bQualifiedLocalDriver ? ObservedPlayerActor : 0,
+        bQualifiedLocalDriver ? ObservedPlayerPlacement : 0,
+        ++HandlingObservationSequence, static_cast<double>(DeltaSeconds),
+        bQualifiedLocalDriver,
+        bQualifiedLocalDriver &&
+            Player->GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired,
+        GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired
+    });
+    const bool bNewHandlingMode =
+        HandlingTransition != latebrake::RivalHandlingTransition::KeepCurrent;
+    if (bNewHandlingMode)
+    {
+        ApplyDriverHandlingTransition(HandlingTransition);
+    }
+    // Player placement invalidates measured opponent history even when
+    // GameMode's race session revision is unchanged. Keep the qualified
+    // rival gate sample above and still apply fresh per-tick traffic brakes.
+    const bool bSimulationTraffic =
+        GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired;
+    const auto TrafficEpoch = OpponentEpoch.Observe({
+        ObservedPlayerActor, ObservedPlayerPlacement,
+        ++OpponentEpochSequence, static_cast<double>(DeltaSeconds),
+        bSimulationTraffic, bPlayerReady
+    });
+    if (TrafficEpoch.ResetTrafficMemory)
+    {
+        ResetOpponentTrafficMemory();
+    }
     // The hold at this point reflects the already-applied command for the
     // observation interval just ended, not the next interval's decision.
     // An unavailable player also makes an automatic rejoin unqualified.
+    const bool bPreviousObstruction = bSimulationTraffic && bPlayerReady &&
+        TrafficEpoch.AllowOptionalTraffic && ObstructionHistory.ExcludesStallOrNewPass(
+            Next, ObservedPlayerActor, ObservedPlayerPlacement, HeadwayObservationSequence);
     const bool bStallEvidenceBlockedByTraffic =
-        !bPlayerReady || FollowingBrakeHold.GetRemainingSeconds() > 0.0;
+        bNewHandlingMode || !bPlayerReady || FollowingBrakeHold.GetRemainingSeconds() > 0.0 ||
+        RearCourtesy.OwnsLane() || bPreviousObstruction ||
+        !TrafficEpoch.AllowOptionalTraffic;
+    const bool bSimulationRecovery =
+        GetHandlingMode() == ELatebrakeHandlingMode::SimulationInspired;
+    latebrake::SingleRivalRecoverySelection RecoveryLanding{};
+    if (bSimulationRecovery && bPlayerReady && !bStallEvidenceBlockedByTraffic &&
+        !bVerifiedGateCrossed &&
+        Route.MayRequestRecoveryOnNextFrame(static_cast<double>(DeltaSeconds)))
+    {
+        const ALatebrakeCarPawn* Human = Player;
+        const FVector HumanPosition = Human->GetActorLocation();
+        const FVector HumanVelocity = Human->GetVelocity();
+        const double HumanYaw = static_cast<double>(Human->GetActorRotation().Yaw);
+        RecoveryLanding = latebrake::SelectSingleRivalRecovery(Next, {
+            true, latebrake::HumanGridSlot,
+            static_cast<uint64>(Human->GetUniqueID()) + 1,
+            {{HumanPosition.X, HumanPosition.Y}, HumanYaw},
+            HumanVelocity.X, HumanVelocity.Y
+        });
+    }
+    // Gate credit still precedes all recovery work. This local permission
+    // only prevents creating a recovery attempt when no landing was proved
+    // clear in this tick. Arcade retains its original fixed pose behavior.
+    const bool bPermitRecoveryRequest = !bSimulationRecovery || RecoveryLanding.Safe();
     // The distance/speed still drive the existing stationary and
     // moving-without-approach recovery policies when no gate was crossed.
     const latebrake::RouteObservation Observation = Route.ObserveVerifiedGate(
         Distance, FlatSpeed, static_cast<double>(DeltaSeconds),
-        bVerifiedGateCrossed, bStallEvidenceBlockedByTraffic);
+        bVerifiedGateCrossed, bStallEvidenceBlockedByTraffic,
+        bPermitRecoveryRequest);
     if (Observation.Advanced)
     {
         // Never bridge a frame sample across two different gate planes.
@@ -811,10 +874,6 @@ void ALatebrakeRivalCar::Tick(float DeltaSeconds)
     // permits a limited passing lane steering target; otherwise preserve
     // the real route's steering and use the existing emergency following
     // and corner-brake systems. No passing command can award a checkpoint.
-    const FVector PlayerPosition = bPlayerReady
-        ? Player->GetActorLocation() : FVector::ZeroVector;
-    const FVector PlayerVelocity = bPlayerReady
-        ? Player->GetVelocity() : FVector::ZeroVector;
     // A genuine physical single-rival passing decision uses the actual
     // licensed-engine positions/speeds, not a scripted opponent phantom.
     // Passing only changes bounded STEERING on a paved, away-from-corners
